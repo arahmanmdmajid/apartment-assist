@@ -49,6 +49,12 @@ class Site(unittest.TestCase):
         page = (ROOT / "public" / "index.html").read_text(encoding="utf-8")
         self.assertIn("map.setView(place", page)
 
+    def test_a_listing_number_can_be_called_or_messaged(self):
+        page = (ROOT / "public" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("function mobiles(", page)
+        self.assertIn("'tel:+'", page)
+        self.assertIn("'https://wa.me/'", page)
+
     def test_geometry_helpers(self):
         import build_data
         square = [(0, 0), (1, 0), (1, 1), (0, 1), (0, 0)]
