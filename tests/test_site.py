@@ -16,6 +16,8 @@ class Site(unittest.TestCase):
         self.assertNotIn("__DATA__", page)
         self.assertIn("<title>Apartment Assist</title>", page)
         self.assertNotIn("fetch('data'", page, "the local server is not part of the static site")
+        self.assertIn("fetch('api/data'", page)
+        self.assertIn('<input type="password"', page)
 
     def test_map_data_has_what_the_page_reads(self):
         text = (ROOT / "public" / "map-data.js").read_text(encoding="utf-8")
