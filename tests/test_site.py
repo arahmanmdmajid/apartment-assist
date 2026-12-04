@@ -64,6 +64,11 @@ class Site(unittest.TestCase):
         page = (ROOT / "public" / "index.html").read_text(encoding="utf-8")
         self.assertIn("adText(el(card, 'div'), key)", page)
 
+    def test_monthly_needs_the_ad_to_say_so(self):
+        page = (ROOT / "public" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("const isMonthly = ", page)
+        self.assertIn("'instalments are not monthly rent'", page)
+
     def test_geometry_helpers(self):
         import build_data
         square = [(0, 0), (1, 0), (1, 1), (0, 1), (0, 0)]
