@@ -21,6 +21,9 @@ The saved list is then the same on every device that has the password.
 When a listing uses a district name the map does not have, its card lets you choose the district it is
 part of. The choice is saved with your list and used for later listings.
 
+A mobile number in a listing gets "Call" and "WhatsApp" buttons. WhatsApp opens with a short message
+about that listing, which you send yourself.
+
 ## AI reading
 
 Each pasted ad is sent to Groq with phone numbers removed, and comes back with an English translation

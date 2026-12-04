@@ -37,7 +37,7 @@ summary{cursor:pointer;color:var(--accent)}
 .card.pin{cursor:pointer}.card.pin:hover{box-shadow:0 2px 8px #0002}
 .head{display:flex;justify-content:space-between;gap:8px;font-weight:600}
 .badge{font-size:12px;font-weight:600}.ok .badge{color:#2e7d32}.warn .badge{color:#b45309}.no .badge{color:#c62828}
-.sub{color:var(--mute);font-size:12px}.card select{margin:6px 0}.card.go-to{cursor:pointer}.bad{color:#b00020;font-weight:600}
+.sub{color:var(--mute);font-size:12px}.card select{margin:6px 0}.card.go-to{cursor:pointer}.contact{display:flex;gap:8px;align-items:center;margin:6px 0;font-size:13px}.contact a{border:1px solid var(--line);border-radius:6px;padding:4px 12px;text-decoration:none;background:#fff}.bad{color:#b00020;font-weight:600}
 .card .row{justify-content:space-between}
 #msg{color:#b00020;margin:8px 0 0}#msg:empty{display:none}
 footer{padding:8px 14px;font-size:11px;color:var(--mute);border-top:1px solid var(--line);background:#fff}
@@ -371,6 +371,7 @@ function addCard(found, ad, a) {
   screened.push({ card, ad, a });
   el(card, 'div', [a.rooms && a.rooms + ' rooms', d && `drive: Mosque ${d.drive} min, work ${d.work} min`].filter(Boolean).join(' · '), 'sub');
   el(card, 'div', ad.trim().split('\n')[0].replace(/[\d٠-٩][\d٠-٩ -]{7,}/g, '').slice(0, 90), 'sub').dir = 'auto';
+  contact(card, ad);
   const key = remember(ad, a);
   const add = el(el(card, 'div', '', 'row'), 'button');
   const done = () => { add.textContent = 'In list'; add.disabled = true; };
@@ -451,6 +452,35 @@ for (const select of [document.getElementById('force'), document.querySelector('
   for (const d of [...DATA.districts].sort((a, b) => a.en.localeCompare(b.en)))
     select.add(new Option(`${d.en} ⁨${d.ar}⁩`, d.en));
 
+// Saudi mobile numbers in a listing, as 9665XXXXXXXX
+function mobiles(text) {
+  const plain = norm(text || '').replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '');
+  const found = plain.match(/(?<!\d)(?:(?:\+|00)?966[ -]?0?|0)?5(?:[ -]?\d){8}(?!\d)/g) || [];
+  return [...new Set(found.map(n => '966' + n.replace(/\D/g, '').slice(-9)))];
+}
+// the WhatsApp message: ask if it is still free, with the listing's first lines as the reference
+function enquiry(text) {
+  const lines = text.replace(/\(flat \d+ of \d+\)/g, '').replace(/\+?[\d٠-٩][\d٠-٩ -]{7,}/g, '')
+    .split('\n').map(x => x.trim()).filter(Boolean);
+  return 'السلام عليكم، هل الشقة ما زالت متاحة؟\nبخصوص الإعلان:\n' + lines.slice(0, 3).join('\n').slice(0, 200);
+}
+// "Call" and "WhatsApp" for each number. Nothing is sent until the user presses send in WhatsApp.
+function contact(parent, text) {
+  for (const n of mobiles(text)) {
+    const row = el(parent, 'div', '', 'contact');
+    el(row, 'span', '0' + n.slice(3)).dir = 'ltr';
+    Object.assign(el(row, 'a', 'Call'), { href: 'tel:+' + n });
+    Object.assign(el(row, 'a', 'WhatsApp'), { target: '_blank', rel: 'noopener',
+      href: 'https://wa.me/' + n + '?text=' + encodeURIComponent(enquiry(text)) });
+  }
+}
+{
+  const same = 'واتساب 0500000000 او +966 50 000 0000 او ٠٥٠٠٠٠٠٠٠١ او 966500000002 او 050-000-0003';
+  console.assert(mobiles(same).join() === '966500000000,966500000001,966500000002,966500000003', 'numbers', mobiles(same));
+  console.assert(!mobiles('الإيجار 20000 سنوي، مساحة 150، رخصة 1500000000123').length, 'not numbers');
+  console.assert(!enquiry('شقة للإيجار\n\nواتساب 0500000000').includes('0500000000'), 'no number in the reference');
+}
+
 function fullText(parent, text, title) {
   if (!text) { if (title) el(parent, 'div', title, 'sub').dir = 'auto'; return; }
   const more = el(parent, 'details');
@@ -472,6 +502,7 @@ async function askApi(body) {
 function adText(parent, key, flat, title) {
   const ad = saved[key], text = flat ? flat.text : ad?.text, english = flat?.translation || ad?.translation;
   if (!text) return fullText(parent, text, title);
+  contact(parent, text);
   if (english) {
     el(parent, 'div', english, 'full').dir = 'auto';
     return fullText(parent, text, 'Show original');
