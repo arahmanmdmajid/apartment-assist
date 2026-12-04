@@ -61,8 +61,9 @@ class Api(unittest.TestCase):
             return e.code, None
 
     def test_save_and_read_back(self):
-        self.assertEqual(self.call(), (200, {"rev": 0, "flats": [], "ads": {}, "names": {}}))
-        doc = {"rev": 0, "flats": [{"note": "قربان"}], "ads": {"1": {"rent": 18000}}, "names": {"المثال": "Qurban"}}
+        self.assertEqual(self.call(), (200, {"rev": 0, "flats": [], "ads": {}, "names": {}, "places": []}))
+        doc = {"rev": 0, "flats": [{"note": "قربان"}], "ads": {"1": {"rent": 18000}}, "names": {"المثال": "Qurban"},
+               "places": [{"name": "Example", "p": [1, 2]}]}
         self.assertEqual(self.call("PUT", doc), (200, {"rev": 1}))
         self.assertEqual(self.call(), (200, {**doc, "rev": 1}))
 
@@ -87,7 +88,8 @@ class Api(unittest.TestCase):
         self.assertEqual(self.call()[0], 503)
 
     def test_bad_requests(self):
-        for body in (b"not json", {"rev": 0, "flats": "x", "ads": {}}, {"rev": "0", "flats": [], "ads": {}}, {"rev": 0, "flats": [], "ads": {}, "names": []}, []):
+        for body in (b"not json", {"rev": 0, "flats": "x", "ads": {}}, {"rev": "0", "flats": [], "ads": {}}, {"rev": 0, "flats": [], "ads": {}, "names": []},
+                     {"rev": 0, "flats": [], "ads": {}, "places": {}}, []):
             self.assertEqual(self.call("PUT", body)[0], 400, body)
         self.assertEqual(self.call("PUT", {"rev": 0, "flats": [], "ads": {}}, kind="text/plain")[0], 400)
 

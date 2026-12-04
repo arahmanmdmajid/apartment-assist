@@ -78,6 +78,12 @@ class Site(unittest.TestCase):
         page = (ROOT / "public" / "index.html").read_text(encoding="utf-8")
         self.assertIn("x.rent = thousands(x.rent)", page)
 
+    def test_own_places_can_be_pinned(self):
+        page = (ROOT / "public" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("'Save this place'", page)
+        self.assertIn("function drawPlaces(", page)
+        self.assertIn("ads: saved, names, places", page, "kept with the synced list")
+
     def test_geometry_helpers(self):
         import build_data
         square = [(0, 0), (1, 0), (1, 1), (0, 1), (0, 0)]

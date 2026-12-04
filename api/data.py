@@ -68,7 +68,7 @@ class handler(BaseHTTPRequestHandler):
             return
         try:
             doc = redis("GET", KEY)
-            self.send(200, json.loads(doc) if doc else {"rev": 0, "flats": [], "ads": {}, "names": {}})
+            self.send(200, json.loads(doc) if doc else {"rev": 0, "flats": [], "ads": {}, "names": {}, "places": []})
         except (OSError, ValueError, KeyError):
             self.send(502, {"error": "Storage is not reachable."})
 
@@ -83,11 +83,12 @@ class handler(BaseHTTPRequestHandler):
         try:
             assert self.headers.get("Content-Type") == "application/json"
             new = json.loads(raw)
-            rev, flats, ads, names = new["rev"], new["flats"], new["ads"], new.get("names", {})
-            assert type(rev) is int and isinstance(flats, list) and isinstance(ads, dict) and isinstance(names, dict)
+            rev, flats, ads = new["rev"], new["flats"], new["ads"]
+            names, places = new.get("names", {}), new.get("places", [])
+            assert type(rev) is int and isinstance(flats, list) and isinstance(ads, dict) and isinstance(names, dict) and isinstance(places, list)
         except (AssertionError, ValueError, KeyError, TypeError):
             return self.send(400)
-        doc = json.dumps({"rev": rev + 1, "flats": flats, "ads": ads, "names": names}, ensure_ascii=False)
+        doc = json.dumps({"rev": rev + 1, "flats": flats, "ads": ads, "names": names, "places": places}, ensure_ascii=False)
         try:
             saved = redis("EVAL", SAVE, 2, KEY, BACKUP, rev, doc)
         except (OSError, ValueError, KeyError):
