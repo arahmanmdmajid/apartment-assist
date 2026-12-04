@@ -39,6 +39,12 @@ class Site(unittest.TestCase):
         listed = {d["ar"] for d in json.loads(text[len("const DATA = "):-2])["districts"]}
         self.assertLessEqual(set(pairs.values()), listed)
 
+    def test_district_names_can_be_set_by_the_user(self):
+        page = (ROOT / "public" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("This name is part of...", page)
+        self.assertIn("'Forget'", page)
+        self.assertIn("ads: saved, names", page, "kept with the synced list")
+
     def test_geometry_helpers(self):
         import build_data
         square = [(0, 0), (1, 0), (1, 1), (0, 1), (0, 0)]

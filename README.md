@@ -18,6 +18,9 @@ Open http://localhost:8000. Run this way, saved items stay in that browser.
 
 The saved list is then the same on every device that has the password.
 
+When a listing uses a district name the map does not have, its card lets you choose the district it is
+part of. The choice is saved with your list and used for later listings.
+
 ## AI reading
 
 Each pasted ad is sent to Groq with phone numbers removed, and comes back with an English translation

@@ -37,7 +37,7 @@ summary{cursor:pointer;color:var(--accent)}
 .card.pin{cursor:pointer}.card.pin:hover{box-shadow:0 2px 8px #0002}
 .head{display:flex;justify-content:space-between;gap:8px;font-weight:600}
 .badge{font-size:12px;font-weight:600}.ok .badge{color:#2e7d32}.warn .badge{color:#b45309}.no .badge{color:#c62828}
-.sub{color:var(--mute);font-size:12px}.bad{color:#b00020;font-weight:600}
+.sub{color:var(--mute);font-size:12px}.card select{margin:6px 0}.bad{color:#b00020;font-weight:600}
 .card .row{justify-content:space-between}
 #msg{color:#b00020;margin:8px 0 0}#msg:empty{display:none}
 footer{padding:8px 14px;font-size:11px;color:var(--mute);border-top:1px solid var(--line);background:#fff}
@@ -184,6 +184,11 @@ function findDistricts(s) {
   return [...new Set(found.sort((a, b) => a.rank - b.rank || a.at - b.at).map(x => x.d))];
 }
 
+// district names the user has set: simplified name -> district
+let names = {};
+const nameKey = name => norm(name || '').trim();
+const own = name => DATA.districts.find(d => d.en === names[nameKey(name)]) || null;
+
 function parseAd(text) {
   const s = norm(text);
   const [district, ...also] = findDistricts(s);
@@ -198,7 +203,7 @@ function parseAd(text) {
   else if (full) rent = +full[1].replace(/[,،]/g, '');
   else if (short && +short[1] >= 8 && +short[1] <= 200) rent = short[1] * 1000;
   const rooms = s.match(/(\d+)\s*(?:غرف|غرفه)/);
-  return { district: district || null, also: also.map(d => d.en), asked: asked ? asked[1] : '', rent,
+  return { district: district || own(asked && asked[1]), also: also.map(d => d.en), asked: asked ? asked[1] : '', rent,
            monthly: /شهري/.test(s) && !/سنوي/.test(s), rooms: rooms ? +rooms[1] : '' };
 }
 
@@ -232,6 +237,9 @@ const splitAds = t => splitMessages(t).flatMap(splitUnits);
   const u = parseAd('شقة نظيفة في البدراني\n○ 3 غرف\nللايجار 20 على دفعتين');
   console.assert(u.district && u.district.en === 'Wadi Mudhainib' && u.rent === 20000 && u.rooms === 3, 'other name, short rent', u);
   console.assert(parseAd('حي المثال').district === null && parseAd('حي المثال').asked === 'المثال', 'unknown district');
+  names = { [nameKey('المثال')]: 'Qurban' };
+  console.assert(parseAd('حي المثال').district.en === 'Qurban', 'a name the user set');
+  names = {};
   console.assert(parseAd('للايجار 3 غرف').rent === null, 'room count is not rent');
   console.assert(parseAd('شقة في العزيزية').district.en === 'Al Aziziyah', 'district without حي');
   const dist = x => (parseAd(x).district || {}).en;
@@ -268,7 +276,7 @@ const COLOR = { ok: '#2e7d32', warn: '#ef6c00', no: '#c62828' };
 // are then neither compared nor borrowed.
 function merge(rules, ai, single = true) {
   const name = typeof ai.district === 'string' ? ai.district.trim().replace(/^حي\s+/, '').slice(0, 40) : '';
-  const named = name ? parseAd('حي ' + name).district : null;
+  const named = name ? own(name) || parseAd('حي ' + name).district : null;
   const within = (n, low, high) => Number.isInteger(n) && n >= low && n <= high ? n : null;
   const rent = within(ai.rent_sar, 1000, 500000), rooms = within(ai.rooms, 1, 20);
   const district = named || rules.district;
@@ -310,6 +318,42 @@ async function read(ad) {
   } catch (e) { return byRules(e instanceof TypeError ? 'AI not reachable' : e.message); }
 }
 
+// A name was set or forgotten: move saved ads and list entries with it, and redraw the cards on screen.
+const screened = [];                     // cards on screen: { card, ad, a }
+function setName(asked, en) {
+  const key = nameKey(asked), was = names[key];
+  if (en) names[key] = en; else delete names[key];
+  for (const x of Object.values(saved)) if (nameKey(x.asked) === key && (x.en || null) === (was || null)) x.en = en;
+  for (const f of flats)
+    if (f.ad && !f.p && nameKey(f.ad.asked) === key && (f.ad.en || null) === (was || null)) f.ad.en = en;
+  for (const s of screened.splice(0)) {
+    if (!s.card.isConnected) continue;
+    if (nameKey(s.a.asked) === key) {
+      s.a.district = DATA.districts.find(d => d.en === en) || null;
+      s.a.also = s.a.also.filter(x => x !== en);
+      s.a.notes = (s.a.notes || []).filter(n => !n.startsWith('AI read the district'));
+    }
+    s.card.replaceWith(addCard(s.card.parentNode, s.ad, s.a));
+  }
+  keep(OWN_KEY, names); saveAds(); save();
+}
+
+function nameChoice(card, a) {
+  if (a.district) {
+    if (names[nameKey(a.asked)] !== a.district.en) return;
+    el(card, 'div', `You set "${a.asked}" as part of ${a.district.en}`, 'sub').dir = 'auto';
+    const forget = el(card, 'button', 'Forget');
+    forget.type = 'button';
+    forget.onclick = () => setName(a.asked, null);
+  } else if (a.asked) {
+    const select = el(card, 'select');
+    select.setAttribute('aria-label', 'District for ' + a.asked);
+    select.add(new Option('This name is part of...', ''));
+    for (const o of [...document.getElementById('force').options].slice(1)) select.add(new Option(o.text, o.value));
+    select.onchange = () => select.value && setName(a.asked, select.value);
+  }
+}
+
 function addCard(found, ad, a) {
   const chosen = byName(document.getElementById('force').value);
   if (chosen) Object.assign(a, { district: chosen, also: [] });
@@ -323,6 +367,8 @@ function addCard(found, ad, a) {
   a.notes.forEach(note => el(card, 'div', note, 'sub').dir = 'auto');
   const local = d && Object.keys(ALIAS).find(n => ALIAS[n] === d.ar && norm(ad).includes(norm(n)));
   if (local) el(card, 'div', `${local} is counted as part of ${d.en}`, 'sub').dir = 'auto';
+  if (!chosen) nameChoice(card, a);
+  screened.push({ card, ad, a });
   el(card, 'div', [a.rooms && a.rooms + ' rooms', d && `drive: Mosque ${d.drive} min, work ${d.work} min`].filter(Boolean).join(' · '), 'sub');
   el(card, 'div', ad.trim().split('\n')[0].replace(/[\d٠-٩][\d٠-٩ -]{7,}/g, '').slice(0, 90), 'sub').dir = 'auto';
   const key = remember(ad, a);
@@ -335,6 +381,7 @@ function addCard(found, ad, a) {
     if (!flats.some(f => f.key === key)) flats.push(fromAd(key));
     done(); save();
   };
+  return card;
 }
 
 document.getElementById('screen').onclick = async e => {
@@ -386,7 +433,7 @@ L.control.layers({ 'Street map': street, 'Satellite': satellite },
   { collapsed: matchMedia('(max-width:800px)').matches }).addTo(map);
 
 // screened ads, with their full text
-const ADS_KEY = 'assist-ads';
+const ADS_KEY = 'assist-ads', OWN_KEY = 'assist-names';
 let saved = {};
 
 function remember(text, a) {             // keyed by a hash of the text, so pasting an ad twice counts once
@@ -673,7 +720,7 @@ try { password = localStorage.getItem(PASS_KEY) || ''; } catch (e) {}
 const unlock = document.getElementById('unlock');
 const where = text => document.getElementById('where').textContent = text;
 const stored = key => { try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; } };
-const mine = () => ({ flats: stored(KEY) || [], ads: stored(ADS_KEY) || {} });
+const mine = () => ({ flats: stored(KEY) || [], ads: stored(ADS_KEY) || {}, names: stored(OWN_KEY) || {} });
 const api = (options = {}) => fetch('api/data', { cache: 'no-store', ...options,
   headers: { ...options.headers, Authorization: 'Bearer ' + encodeURIComponent(password) } });
 
@@ -688,7 +735,7 @@ function dropGuesses(ads) {
 }
 
 function show(doc) {
-  flats = doc.flats; saved = doc.ads;
+  flats = doc.flats; saved = doc.ads; names = doc.names || {};
   dropGuesses([...Object.values(saved), ...flats.map(f => f.ad)]);
   if (editing) { stopEdit(); openTab('list'); }
   render(); drawSpots();
@@ -716,14 +763,14 @@ async function pull() {
   rev = doc.rev;
   // first unlock: carry over what this browser saved before there was a shared list
   const old = mine();
-  if (!rev && (old.flats.length || Object.keys(old.ads).length)) { show(old); push(); }
+  if (!rev && (old.flats.length || Object.keys(old.ads).length || Object.keys(old.names).length)) { show(old); push(); }
   else show(doc);
 }
 function push() {
   chain = chain.then(async () => {
     if (mode !== 'synced') return;
     const res = await api({ method: 'PUT', headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ rev, flats, ads: saved }) });
+                            body: JSON.stringify({ rev, flats, ads: saved, names }) });
     if (res.status === 409) {
       alert('The list was changed on another device. Reloading it: please repeat your last change.');
       rev = null; return pull();
