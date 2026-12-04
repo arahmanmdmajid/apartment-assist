@@ -60,6 +60,10 @@ class Site(unittest.TestCase):
         self.assertIn("function spotItems(", page)
         self.assertIn("spotItems(saved, flats)", page)
 
+    def test_a_screened_card_shows_the_ad_in_english(self):
+        page = (ROOT / "public" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("adText(el(card, 'div'), key)", page)
+
     def test_geometry_helpers(self):
         import build_data
         square = [(0, 0), (1, 0), (1, 1), (0, 1), (0, 0)]

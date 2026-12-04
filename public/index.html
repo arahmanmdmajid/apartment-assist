@@ -370,9 +370,8 @@ function addCard(found, ad, a) {
   if (!chosen) nameChoice(card, a);
   screened.push({ card, ad, a });
   el(card, 'div', [a.rooms && a.rooms + ' rooms', d && `drive: Mosque ${d.drive} min, work ${d.work} min`].filter(Boolean).join(' · '), 'sub');
-  el(card, 'div', ad.trim().split('\n')[0].replace(/[\d٠-٩][\d٠-٩ -]{7,}/g, '').slice(0, 90), 'sub').dir = 'auto';
-  contact(card, ad);
   const key = remember(ad, a);
+  adText(el(card, 'div'), key);
   const add = el(el(card, 'div', '', 'row'), 'button');
   const done = () => { add.textContent = 'In list'; add.disabled = true; };
   add.type = 'button'; add.textContent = 'Add to list';
@@ -518,6 +517,7 @@ function adText(parent, key, flat, title) {
       if (flat) flat.translation = translation;
       if (saved[key]) saved[key].translation = translation;
       saveAds(); save();
+      if (button.isConnected) { parent.textContent = ''; adText(parent, key, flat, title); }
     } catch (e) {
       button.disabled = false; button.textContent = 'Translate';
       alert('Could not translate: ' + e.message);

@@ -27,7 +27,7 @@ about that listing, which you send yourself.
 ## AI reading
 
 Each pasted ad is sent to Groq with phone numbers removed, and comes back with an English translation
-that the list shows, with the original one click away. Without a key, past the free limits, or on any
+shown on the screened card and in the list, with the original one click away. Without a key, past the free limits, or on any
 error, built-in rules read the ad instead and the card says so.
 
 ## Rebuild the map data
