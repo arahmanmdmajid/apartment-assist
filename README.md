@@ -33,6 +33,9 @@ place on the spot. Your location is read only when you press it.
 The cross on the route box takes the route off the map. The full map button, top right, also hides the
 panel; press it again to bring the panel back.
 
+Under Add flat, the listing link field takes a link or a whole share message, and "Fill from text" reads
+district, rent and rooms from the pasted ad text. The linked site is not opened or read.
+
 ## AI reading
 
 Each pasted ad is sent to Groq with phone numbers removed, and comes back with an English translation
