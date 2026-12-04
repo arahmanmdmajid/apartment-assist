@@ -29,7 +29,8 @@ class Site(unittest.TestCase):
 
     def test_districts_known_by_another_name(self):
         page = (ROOT / "public" / "index.html").read_text(encoding="utf-8")
-        self.assertIn("task: 'district'", page)
+        self.assertNotIn("task: 'district'", page, "the AI is not asked to guess a district")
+        self.assertIn("function dropGuesses(", page)
         aliases = re.search(r"const ALIAS = \{(.*?)\};", page)
         self.assertIsNotNone(aliases)
         pairs = dict(re.findall(r"'([^']+)': '([^']+)'", aliases.group(1)))
