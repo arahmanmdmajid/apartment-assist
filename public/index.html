@@ -37,7 +37,7 @@ summary{cursor:pointer;color:var(--accent)}
 .card.pin{cursor:pointer}.card.pin:hover{box-shadow:0 2px 8px #0002}
 .head{display:flex;justify-content:space-between;gap:8px;font-weight:600}
 .badge{font-size:12px;font-weight:600}.ok .badge{color:#2e7d32}.warn .badge{color:#b45309}.no .badge{color:#c62828}
-.sub{color:var(--mute);font-size:12px}.card select{margin:6px 0}.place{width:28px;height:28px;border-radius:7px;background:#1a237e;color:#ffd54f;border:2px solid #fff;box-shadow:0 1px 4px #0006;display:flex;align-items:center;justify-content:center;font-size:17px}.card.go-to{cursor:pointer}.contact{display:flex;gap:8px;align-items:center;margin:6px 0;font-size:13px}.contact a{border:1px solid var(--line);border-radius:6px;padding:4px 12px;text-decoration:none;background:#fff}.bad{color:#b00020;font-weight:600}
+.sub{color:var(--mute);font-size:12px}.card select{margin:6px 0}.dest{width:32px;height:32px;border-radius:50%;background:#fff;border:3px solid;box-shadow:0 1px 4px #0006;display:flex;align-items:center;justify-content:center;font-size:17px;line-height:1}.place{width:28px;height:28px;border-radius:7px;background:#1a237e;color:#ffd54f;border:2px solid #fff;box-shadow:0 1px 4px #0006;display:flex;align-items:center;justify-content:center;font-size:17px}.card.go-to{cursor:pointer}.contact{display:flex;gap:8px;align-items:center;margin:6px 0;font-size:13px}.contact a{border:1px solid var(--line);border-radius:6px;padding:4px 12px;text-decoration:none;background:#fff}.bad{color:#b00020;font-weight:600}
 .card .row{justify-content:space-between}
 #msg{color:#b00020;margin:8px 0 0}#msg:empty{display:none}
 footer{padding:8px 14px;font-size:11px;color:var(--mute);border-top:1px solid var(--line);background:#fff}
@@ -439,8 +439,14 @@ const labels = () => map.getContainer().classList.toggle('far', map.getZoom() < 
 map.on('zoomend', labels); labels();
 const boundary = L.polygon(DATA.haram.map(([x, y]) => [y, x]), { color: '#d50000', weight: 3, fill: false, interactive: false }).addTo(map);
 const parks = L.layerGroup(DATA.parks.map(p => L.polygon(p, { color: '#2e7d32', weight: 1, fillOpacity: .4, interactive: false }))).addTo(map);
-L.circleMarker([24.4672, 39.6111], { radius: 7 }).addTo(map).bindTooltip("Prophet's Mosque");
-L.circleMarker([24.4596, 39.60057], { radius: 7, color: '#6a1b9a' }).addTo(map).bindTooltip('Work');
+// the two places drive times are measured to, ringed in the colour of their route; the name shows on tap
+function destination(at, icon, color, name) {
+  L.marker(at, { zIndexOffset: 900, icon: L.divIcon({ className: '', iconSize: [32, 32],
+    html: `<div class="dest" style="border-color:${color}">${icon}</div>` }) })
+    .addTo(map).bindTooltip(name, { direction: 'top', offset: [0, -16] });
+}
+destination([24.4672, 39.6111], '\u{1F54C}', '#ef6c00', "Prophet's Mosque");
+destination([24.4596, 39.60057], '\u{1F4BC}', '#6a1b9a', 'Work');
 const marks = L.layerGroup().addTo(map), routes = L.layerGroup().addTo(map), spots = L.layerGroup().addTo(map);
 L.control.layers({ 'Street map': street, 'Satellite': satellite },
   { 'Districts': areas, 'Haram boundary': boundary, 'Parks': parks, 'Ad hotspots': spots, 'My flats': marks },
