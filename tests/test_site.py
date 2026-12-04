@@ -100,6 +100,13 @@ class Site(unittest.TestCase):
         self.assertNotIn("watchPosition", page, "read only when asked, never tracked")
         self.assertIn("'OUTSIDE the boundary'", page)
 
+    def test_route_can_be_cleared_and_the_panel_hidden(self):
+        page = (ROOT / "public" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("function clearRoute()", page)
+        self.assertIn("'Clear route'", page)
+        self.assertIn("function setFull(", page)
+        self.assertIn("body.map-only aside{display:none}", page)
+
     def test_geometry_helpers(self):
         import build_data
         square = [(0, 0), (1, 0), (1, 1), (0, 1), (0, 0)]
