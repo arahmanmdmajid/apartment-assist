@@ -27,6 +27,17 @@ class Site(unittest.TestCase):
         self.assertEqual(set(data), {"haram", "parks", "pts", "next", "nodes", "districts", "shapes"})
         self.assertGreater(len(data["districts"]), 100)
 
+    def test_districts_known_by_another_name(self):
+        page = (ROOT / "public" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("task: 'district'", page)
+        aliases = re.search(r"const ALIAS = \{(.*?)\};", page)
+        self.assertIsNotNone(aliases)
+        pairs = dict(re.findall(r"'([^']+)': '([^']+)'", aliases.group(1)))
+        self.assertEqual(pairs["البدراني"], "وادي مذينب")
+        text = (ROOT / "public" / "map-data.js").read_text(encoding="utf-8")
+        listed = {d["ar"] for d in json.loads(text[len("const DATA = "):-2])["districts"]}
+        self.assertLessEqual(set(pairs.values()), listed)
+
     def test_geometry_helpers(self):
         import build_data
         square = [(0, 0), (1, 0), (1, 1), (0, 1), (0, 0)]

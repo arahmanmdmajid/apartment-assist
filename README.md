@@ -21,7 +21,8 @@ The saved list is then the same on every device that has the password.
 ## AI reading
 
 Each pasted ad is sent to Groq with phone numbers removed, and comes back with an English translation
-that the list shows, with the original one click away. Without a key, past the free limits, or on any
+that the list shows, with the original one click away. A district name the map does not have is sent
+once more with the district list, and the answer is shown as a guess. Without a key, past the free limits, or on any
 error, built-in rules read the ad instead and the card says so.
 
 ## Rebuild the map data
