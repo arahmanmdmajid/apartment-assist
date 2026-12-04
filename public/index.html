@@ -817,6 +817,7 @@ function dropGuesses(ads) {
 
 function show(doc) {
   flats = doc.flats; saved = doc.ads;
+  for (const x of [...Object.values(saved), ...flats]) x.rent = thousands(x.rent);   // saved as "20" before
   for (const x of Object.values(saved)) if (x.rent >= MONTHLY_MAX) x.monthly = false;
   for (const f of flats) if (f.ad && f.rent >= MONTHLY_MAX) f.ad.monthly = false; names = doc.names || {};
   flats.forEach((f, i) => f.key ||= Date.now() + i);

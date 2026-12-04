@@ -74,6 +74,10 @@ class Site(unittest.TestCase):
         self.assertIn("const thousands = ", page)
         self.assertIn("form.rent.onchange", page)
 
+    def test_short_rents_already_saved_are_corrected(self):
+        page = (ROOT / "public" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("x.rent = thousands(x.rent)", page)
+
     def test_geometry_helpers(self):
         import build_data
         square = [(0, 0), (1, 0), (1, 1), (0, 1), (0, 0)]
