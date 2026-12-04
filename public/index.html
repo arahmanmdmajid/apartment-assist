@@ -531,11 +531,11 @@ function fromAd(key) {
            ad: { en: x.en, asked: x.asked, monthly: x.monthly } };
 }
 
-function adEntry(parent, key) {
-  const a = saved[key], box = el(parent, 'div', '', 'ad');
+function adEntry(parent, key, a) {
+  const box = el(parent, 'div', '', 'ad');
   el(box, 'b', money(a.rent, a.monthly) + (a.rooms ? `, ${a.rooms} rooms` : '') + (!a.monthly && a.rent > MAX_RENT ? ' (over budget)' : ''));
   adText(box, key, flats.find(f => f.key === +key), a.title);
-  if (!a.text) el(box, 'div', 'Screen this ad again to keep its full text.', 'sub');
+  if (!a.text && saved[key]) el(box, 'div', 'Screen this ad again to keep its full text.', 'sub');
   el(box, 'button', 'Edit / set location').onclick = () => edit(flats.find(f => f.key === +key) || fromAd(key));
   el(box, 'button', 'Delete').onclick = () => {
     if (!confirm('Delete this ad? It also leaves your list.')) return;
@@ -544,7 +544,7 @@ function adEntry(parent, key) {
 }
 
 let shown = null;                        // district whose detail is in the panel
-function districtDetail(d, keys) {
+function districtDetail(d, keys, items) {
   shown = d.en;
   const box = document.getElementById('tab-spot');
   box.textContent = '';
@@ -555,17 +555,34 @@ function districtDetail(d, keys) {
     document.getElementById('force').value = d.en;
     openTab('screen'); document.getElementById('ads').value = ''; document.getElementById('ads').focus();
   };
-  [...keys].sort((x, y) => (saved[x].rent || 1e9) - (saved[y].rent || 1e9)).forEach(key => adEntry(box, key));
+  [...keys].sort((x, y) => (items[x].rent || 1e9) - (items[y].rent || 1e9)).forEach(key => adEntry(box, key, items[key]));
 }
 const toPanel = node => node.scrollIntoView({ block: 'nearest' });   // on phones the panel is below the map
+
+// What the hotspots show: screened ads, and list entries without a pin, whose own details win over their ad's.
+// A flat with a pin has its own point instead.
+function spotItems(ads, list) {
+  const items = { ...ads };
+  for (const f of list) {
+    if (f.p) delete items[f.key];
+    else items[f.key] = { title: f.note, text: f.text, ...ads[f.key], en: f.ad?.en, asked: f.ad?.asked,
+                          rent: f.rent, monthly: f.ad?.monthly, rooms: f.beds };
+  }
+  return items;
+}
+{
+  const items = spotItems({ 1: { en: 'Qurban', rent: 1 }, 2: { en: 'Qurban' } },
+    [{ key: 1, p: null, ad: { en: 'Al Aziziyah' }, rent: 2 }, { key: 2, p: [1, 1] }, { key: 3, p: null, ad: { en: 'Qurban' } }]);
+  console.assert(Object.keys(items).join() === '1,3' && items[1].en === 'Al Aziziyah' && items[1].rent === 2, 'spot items', items);
+}
 
 function drawSpots(zoom) {
   spots.clearLayers();
   const groups = new Map(), off = document.getElementById('off'), lost = [];
-  for (const [key, a] of Object.entries(saved)) {
-    if (flats.some(f => f.key === +key && f.p)) continue;     // it has its own point now
+  const items = spotItems(saved, flats);
+  for (const [key, a] of Object.entries(items)) {
     const d = byName(a.en);
-    if (!d) { lost.push(key); continue; }
+    if (!d) { if (saved[key]) lost.push(key); continue; }
     if (!groups.has(d)) groups.set(d, []);
     groups.get(d).push(key);
   }
@@ -573,18 +590,18 @@ function drawSpots(zoom) {
     const color = COLOR[toneOf(d)], size = Math.min(46, 24 + 3 * keys.length);
     L.marker(d.at, { icon: L.divIcon({ className: '', iconSize: [size, size],
       html: `<div class="spot" style="width:${size}px;height:${size}px;background:${color}">${keys.length}</div>` }) })
-      .on('click', () => { districtDetail(d, keys); openTab('spot'); toPanel(document.getElementById('tab-spot')); })
+      .on('click', () => { districtDetail(d, keys, items); openTab('spot'); toPanel(document.getElementById('tab-spot')); })
       .bindTooltip(d.en).addTo(spots);
   });
   if (!document.getElementById('tab-spot').hidden) {          // keep an open detail up to date
     const open = [...groups].find(([d]) => d.en === shown);
-    if (open) districtDetail(...open); else openTab('screen');
+    if (open) districtDetail(...open, items); else openTab('screen');
   }
   off.textContent = '';
   if (lost.length) {
     const more = el(off, 'details');
     el(more, 'summary', `${lost.length} ad(s) not on the map (no known district)`);
-    lost.forEach(key => adEntry(more, key));
+    lost.forEach(key => adEntry(more, key, items[key]));
   }
   if (zoom && groups.size) map.fitBounds([...groups.keys()].map(d => d.at), { padding: [40, 40], maxZoom: 13 });
 }
@@ -738,6 +755,7 @@ form.onsubmit = e => {
   if (typed && !p) { msg.textContent = 'Pin not understood. Use "24.46, 39.60" or a full map link. Short links (maps.app.goo.gl) do not work: open one and copy the full address, or click the spot on the map.'; return; }
   if (!p && !editing && !form.district.value) { msg.textContent = 'Give a pin or choose a district.'; return; }
   const f = editing || {};
+  f.key ||= Date.now();
   if ((f.text || '') !== form.text.value.trim()) {
     f.translation = '';
     if (saved[f.key]) saved[f.key].translation = '';
@@ -779,6 +797,7 @@ function dropGuesses(ads) {
 
 function show(doc) {
   flats = doc.flats; saved = doc.ads; names = doc.names || {};
+  flats.forEach((f, i) => f.key ||= Date.now() + i);
   dropGuesses([...Object.values(saved), ...flats.map(f => f.ad)]);
   if (editing) { stopEdit(); openTab('list'); }
   render(); drawSpots();

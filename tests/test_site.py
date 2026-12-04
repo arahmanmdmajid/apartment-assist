@@ -55,6 +55,11 @@ class Site(unittest.TestCase):
         self.assertIn("'tel:+'", page)
         self.assertIn("'https://wa.me/'", page)
 
+    def test_list_flats_are_in_the_district_hotspots(self):
+        page = (ROOT / "public" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("function spotItems(", page)
+        self.assertIn("spotItems(saved, flats)", page)
+
     def test_geometry_helpers(self):
         import build_data
         square = [(0, 0), (1, 0), (1, 1), (0, 1), (0, 0)]
