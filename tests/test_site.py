@@ -1,0 +1,36 @@
+"""The static site and the map data builder."""
+import json
+import pathlib
+import re
+import sys
+import unittest
+
+ROOT = pathlib.Path(__file__).parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+
+
+class Site(unittest.TestCase):
+    def test_page_loads_the_map_data(self):
+        page = (ROOT / "public" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('<script src="map-data.js"></script>', page)
+        self.assertNotIn("__DATA__", page)
+        self.assertIn("<title>Apartment Assist</title>", page)
+        self.assertNotIn("fetch('data'", page, "the local server is not part of the static site")
+
+    def test_map_data_has_what_the_page_reads(self):
+        text = (ROOT / "public" / "map-data.js").read_text(encoding="utf-8")
+        data = json.loads(re.fullmatch(r"const DATA = (.*);\n", text, re.S).group(1))
+        self.assertEqual(set(data), {"haram", "parks", "pts", "next", "nodes", "districts", "shapes"})
+        self.assertGreater(len(data["districts"]), 100)
+
+    def test_geometry_helpers(self):
+        import build_data
+        square = [(0, 0), (1, 0), (1, 1), (0, 1), (0, 0)]
+        self.assertTrue(build_data.inside((0.5, 0.5), square))
+        self.assertFalse(build_data.inside((1.5, 0.5), square))
+        graph = {1: [(2, 5), (3, 1)], 3: [(2, 1)]}
+        self.assertEqual(build_data.tree(graph, {1: 0}), ({1: 0, 2: 2, 3: 1}, {2: 3, 3: 1}))
+
+
+if __name__ == "__main__":
+    unittest.main()
