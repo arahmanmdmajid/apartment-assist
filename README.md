@@ -30,6 +30,9 @@ your list. Tap its marker for its name, drive times or to remove it.
 "My location" shows where you are and whether it is inside the boundary, so you can save a flat or a
 place on the spot. Your location is read only when you press it.
 
+The cross on the route box takes the route off the map. The full map button, top right, also hides the
+panel; press it again to bring the panel back.
+
 ## AI reading
 
 Each pasted ad is sent to Groq with phone numbers removed, and comes back with an English translation
