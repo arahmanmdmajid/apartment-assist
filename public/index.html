@@ -37,7 +37,7 @@ summary{cursor:pointer;color:var(--accent)}
 .card.pin{cursor:pointer}.card.pin:hover{box-shadow:0 2px 8px #0002}
 .head{display:flex;justify-content:space-between;gap:8px;font-weight:600}
 .badge{font-size:12px;font-weight:600}.ok .badge{color:#2e7d32}.warn .badge{color:#b45309}.no .badge{color:#c62828}
-.sub{color:var(--mute);font-size:12px}.card select{margin:6px 0}.bad{color:#b00020;font-weight:600}
+.sub{color:var(--mute);font-size:12px}.card select{margin:6px 0}.card.go-to{cursor:pointer}.bad{color:#b00020;font-weight:600}
 .card .row{justify-content:space-between}
 #msg{color:#b00020;margin:8px 0 0}#msg:empty{display:none}
 footer{padding:8px 14px;font-size:11px;color:var(--mute);border-top:1px solid var(--line);background:#fff}
@@ -579,7 +579,7 @@ function path(start, next) {             // follow the next-hop list to the dest
   return line;
 }
 
-function showRoute(p) {
+function showRoute(p, fit = true) {
   routes.clearLayers();
   const r = check(p), box = legend.getContainer();
   box.style.display = 'block';
@@ -600,7 +600,7 @@ function showRoute(p) {
     form.pin.value = p[1].toFixed(6) + ', ' + p[0].toFixed(6);
     openTab('add'); form.rent.focus();
   };
-  map.fitBounds(all, { padding: [30, 30] });
+  if (fit) map.fitBounds(all, { padding: [30, 30] });
 }
 
 const form = document.getElementById('f'), msg = document.getElementById('msg');
@@ -648,11 +648,23 @@ function render() {
     const buttons = el(row, 'span');
     el(buttons, 'button', f.p ? 'Edit' : 'Edit / set location').onclick = () => edit(f);
     el(buttons, 'button', 'Remove').onclick = () => { flats.splice(flats.indexOf(f), 1); if (editing === f) stopEdit(); save(); };
-    if (!f.p) return;
-    const show = () => { showRoute(f.p); document.getElementById('m').scrollIntoView({ block: 'nearest' }); };
+    // clicking the item jumps to the flat, or to its district while it has no pin
+    const place = f.p ? [f.p[1], f.p[0]] : r.d?.at;
+    if (!place) return;
+    const show = () => {
+      if (f.p) showRoute(f.p, false);   // draw the route but stay on the flat
+      else {
+        routes.clearLayers(); legend.getContainer().style.display = 'none';
+        L.circleMarker(place, { radius: 26, color: '#1565c0', weight: 4, fill: false, interactive: false }).addTo(routes);
+      }
+      map.setView(place, f.p ? 17 : 15, { animate: false });
+      document.getElementById('m').scrollIntoView({ block: 'nearest' });
+    };
+    card.classList.add('go-to');
     card.tabIndex = 0;
     card.onclick = e => { if (!e.target.closest('a,button,details')) show(); };
     card.onkeydown = e => { if (e.key === 'Enter' && e.target === card) show(); };
+    if (!f.p) return;
     L.marker([f.p[1], f.p[0]]).on('click', () => {
       showRoute(f.p); openTab('list');
       body.querySelectorAll('.chosen').forEach(c => c.classList.remove('chosen'));

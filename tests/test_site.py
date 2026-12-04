@@ -45,6 +45,10 @@ class Site(unittest.TestCase):
         self.assertIn("'Forget'", page)
         self.assertIn("ads: saved, names", page, "kept with the synced list")
 
+    def test_a_list_item_jumps_to_its_place(self):
+        page = (ROOT / "public" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("map.setView(place", page)
+
     def test_geometry_helpers(self):
         import build_data
         square = [(0, 0), (1, 0), (1, 1), (0, 1), (0, 0)]
