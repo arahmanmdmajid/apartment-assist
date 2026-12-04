@@ -13,9 +13,15 @@ Open http://localhost:8000. Run this way, saved items stay in that browser.
 1. Import the repo with the framework preset "Other" and the default root directory.
 2. Add an Upstash Redis store to the project (Storage tab). It sets the store's URL and token.
 3. Add the environment variable `APP_PASSWORD` (12 characters or more).
-4. Redeploy.
+4. To have an AI model read pasted ads, add `GROQ_API_KEY` (a free key from console.groq.com/keys).
+5. Redeploy.
 
 The saved list is then the same on every device that has the password.
+
+## AI reading
+
+Each pasted ad is sent to Groq with phone numbers removed. Without a key, past the free limits, or on any
+error, built-in rules read the ad instead and the card says so.
 
 ## Rebuild the map data
 
