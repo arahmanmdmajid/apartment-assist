@@ -107,6 +107,13 @@ class Site(unittest.TestCase):
         self.assertIn("function setFull(", page)
         self.assertIn("body.map-only aside{display:none}", page)
 
+    def test_a_listing_link_and_its_text_fill_the_flat(self):
+        page = (ROOT / "public" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("function linkIn(", page)
+        self.assertIn('name="link" type="text" inputmode="url"', page, "a share message is not a URL")
+        self.assertIn(">Fill from text</button>", page)
+        self.assertNotIn("fetch(form.link", page, "the listing site is never read")
+
     def test_geometry_helpers(self):
         import build_data
         square = [(0, 0), (1, 0), (1, 1), (0, 1), (0, 0)]

@@ -86,8 +86,9 @@ footer i{display:inline-block;width:10px;height:10px;border-radius:50%;margin:0 
         <label>Rent, SAR per year<input name="rent" type="number" min="0"></label>
         <label>Bedrooms<input name="beds" type="number" min="0" max="20"></label>
         <label class="wide">Note (floor, lift)<input name="note"></label>
-        <label class="wide">Listing link<input name="link" type="url"></label>
+        <label class="wide">Listing link (a share message works too)<input name="link" type="text" inputmode="url"></label>
         <label class="wide">Full ad text<textarea name="text" rows="6" dir="auto"></textarea></label>
+        <button type="button" class="wide" id="fill">Fill from text</button>
         <button class="go wide" id="submit">Add to my list</button>
         <button type="button" class="wide" id="cancel" hidden>Cancel editing</button>
       </form>
@@ -898,8 +899,50 @@ console.assert(thousands('20') === 20000 && thousands('23.5') === 23500 && thous
   thousands('20000') === 20000 && thousands('') === null, 'short rent');
 form.rent.onchange = () => { form.rent.value = thousands(form.rent.value) ?? ''; };
 
+// The link inside whatever was pasted, such as a share message. The listing site itself is never read.
+function linkIn(text) {
+  const m = text.match(/https?:\/\/[^\s<>"']+/i) || text.match(/(?:[\w-]+\.)+(?:fm|com|sa|net)\/[^\s<>"']*/i);
+  if (!m) return '';
+  const link = m[0].replace(/[.,;)\u060C]+$/, '');
+  return /^http/i.test(link) ? link : 'https://' + link;
+}
+// a full listing address often spells out the district; a short one does not
+function linkDistrict(link) {
+  let s = link; try { s = decodeURIComponent(link); } catch (e) {}
+  return parseAd(s.replace(/[-_\/+]+/g, ' ')).district;
+}
+console.assert(linkIn('see this https://aqar.fm/a/1.\nthanks') === 'https://aqar.fm/a/1' &&
+  linkIn('sa.aqar.fm/ad/2') === 'https://sa.aqar.fm/ad/2' && linkIn('no link') === '', 'link in a message');
+console.assert(linkDistrict('https://sa.aqar.fm/' + encodeURIComponent('شقق-للإيجار') + '/' + encodeURIComponent('حي-العزيزية') + '/1')?.en
+  === 'Al Aziziyah' && !linkDistrict('https://aqar.fm/ad/123'), 'district in a link');
+
+function useLink(link) {
+  form.link.value = link;
+  const d = linkDistrict(link);
+  if (d && !form.district.value) { form.district.value = d.en; msg.textContent = `District from the link: ${d.en}.`; }
+}
+// pasting is caught before the one-line field can glue the message's lines together
+form.link.onpaste = e => {
+  const link = linkIn(e.clipboardData.getData('text'));
+  if (link) { e.preventDefault(); useLink(link); }
+};
+form.link.onchange = () => { const link = linkIn(form.link.value); if (link) useLink(link); };
+
+// fills only what is still empty
+document.getElementById('fill').onclick = () => {
+  const a = parseAd(form.text.value), done = [], notes = [];
+  const set = (field, value, label) => { if (value && !form[field].value) { form[field].value = value; done.push(label); } };
+  set('district', a.district?.en, 'district');
+  if (a.monthly) notes.push(`The text gives a monthly rent (${a.rent?.toLocaleString() ?? '?'}): rent not filled.`);
+  else set('rent', a.rent, 'rent');
+  set('beds', a.rooms, 'bedrooms');
+  if (done.length) notes.unshift(`Filled ${done.join(', ')}: check them.`);
+  msg.textContent = notes.join(' ') || 'Nothing new found in the text.';
+};
+
 form.onsubmit = e => {
   e.preventDefault();
+  form.link.value = linkIn(form.link.value) || form.link.value.trim();
   const typed = form.pin.value.trim(), p = typed ? parsePin(typed) : null;
   if (typed && !p) { msg.textContent = 'Pin not understood. Use "24.46, 39.60" or a full map link. Short links (maps.app.goo.gl) do not work: open one and copy the full address, or click the spot on the map.'; return; }
   if (!p && !editing && !form.district.value) { msg.textContent = 'Give a pin or choose a district.'; return; }
