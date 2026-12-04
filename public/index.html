@@ -37,7 +37,7 @@ summary{cursor:pointer;color:var(--accent)}
 .card.pin{cursor:pointer}.card.pin:hover{box-shadow:0 2px 8px #0002}
 .head{display:flex;justify-content:space-between;gap:8px;font-weight:600}
 .badge{font-size:12px;font-weight:600}.ok .badge{color:#2e7d32}.warn .badge{color:#b45309}.no .badge{color:#c62828}
-.sub{color:var(--mute);font-size:12px}.card select{margin:6px 0}.dest{width:32px;height:32px;border-radius:50%;background:#fff;border:3px solid;box-shadow:0 1px 4px #0006;display:flex;align-items:center;justify-content:center;font-size:17px;line-height:1}.place{width:28px;height:28px;border-radius:7px;background:#1a237e;color:#ffd54f;border:2px solid #fff;box-shadow:0 1px 4px #0006;display:flex;align-items:center;justify-content:center;font-size:17px}.card.go-to{cursor:pointer}.contact{display:flex;gap:8px;align-items:center;margin:6px 0;font-size:13px}.contact a{border:1px solid var(--line);border-radius:6px;padding:4px 12px;text-decoration:none;background:#fff}.bad{color:#b00020;font-weight:600}
+.sub{color:var(--mute);font-size:12px}.card select{margin:6px 0}.locate{background:#fff;font-weight:600;box-shadow:0 1px 4px #0006}.dest{width:32px;height:32px;border-radius:50%;background:#fff;border:3px solid;box-shadow:0 1px 4px #0006;display:flex;align-items:center;justify-content:center;font-size:17px;line-height:1}.place{width:28px;height:28px;border-radius:7px;background:#1a237e;color:#ffd54f;border:2px solid #fff;box-shadow:0 1px 4px #0006;display:flex;align-items:center;justify-content:center;font-size:17px}.card.go-to{cursor:pointer}.contact{display:flex;gap:8px;align-items:center;margin:6px 0;font-size:13px}.contact a{border:1px solid var(--line);border-radius:6px;padding:4px 12px;text-decoration:none;background:#fff}.bad{color:#b00020;font-weight:600}
 .card .row{justify-content:space-between}
 #msg{color:#b00020;margin:8px 0 0}#msg:empty{display:none}
 footer{padding:8px 14px;font-size:11px;color:var(--mute);border-top:1px solid var(--line);background:#fff}
@@ -689,10 +689,13 @@ function showRoute(p, fit = true) {
   routes.clearLayers();
   const r = check(p), box = legend.getContainer();
   box.style.display = 'block';
-  if (r.at === null) { box.textContent = 'No mapped road near this spot, so no route. '; box.appendChild(gmaps(p[1], p[0])); return; }
   box.textContent = '';
+  L.circleMarker([p[1], p[0]], { radius: 8, color: '#fff', weight: 3, fillColor: '#d50000', fillOpacity: 1, interactive: false }).addTo(routes);
+  el(box, 'div', (r.inside ? 'Inside the boundary' : 'OUTSIDE the boundary') +
+    (r.edge < 500 ? `, ${r.edge} m from the line: verify` : ''), r.inside ? '' : 'bad');
   const all = [];
-  ROUTES.forEach(([name, color, key], k) => {
+  if (r.at === null) el(box, 'div', 'No mapped road near this spot, so no route.');
+  else ROUTES.forEach(([name, color, key], k) => {
     const line = [[p[1], p[0]], ...path(r.at, DATA.next[k])];
     L.polyline(line, { color, weight: k ? 4 : 6, opacity: .9, interactive: false }).addTo(routes);
     all.push(...line);
@@ -707,14 +710,54 @@ function showRoute(p, fit = true) {
     form.pin.value = p[1].toFixed(6) + ', ' + p[0].toFixed(6);
     openTab('add'); form.rent.focus();
   };
-  if (fit) map.fitBounds(all, { padding: [30, 30] });
+  if (fit && all.length) map.fitBounds(all, { padding: [30, 30] });
 }
 
 const form = document.getElementById('f'), msg = document.getElementById('msg');
 map.on('click', e => {
   form.pin.value = e.latlng.lat.toFixed(6) + ', ' + e.latlng.lng.toFixed(6);
-  showRoute([e.latlng.lng, e.latlng.lat]);
+  showRoute([e.latlng.lng, e.latlng.lat], map.getZoom() < 16);   // zoomed in: picking a spot, so stay put
 });
+
+// Where the phone is now: read once per press, and kept nowhere unless the user saves it.
+const here = L.layerGroup().addTo(map);
+const GOOD_FIX = 50;                     // metres
+function showHere({ coords }) {
+  const p = [coords.longitude, coords.latitude], at = [p[1], p[0]], off = Math.round(coords.accuracy);
+  showRoute(p, false);
+  here.clearLayers();
+  L.circle(at, { radius: off, color: '#1a73e8', weight: 1, fillOpacity: .12, interactive: false }).addTo(here);
+  L.circleMarker(at, { radius: 8, color: '#fff', weight: 3, fillColor: '#1a73e8', fillOpacity: 1, interactive: false }).addTo(here);
+  form.pin.value = p[1].toFixed(6) + ', ' + p[0].toFixed(6);
+  const box = legend.getContainer();
+  box.prepend(Object.assign(document.createElement('div'), off > GOOD_FIX
+    ? { textContent: `Weak GPS, only within ${off} m: tap the map to correct the spot`, className: 'bad' }
+    : { textContent: `Your location, within ${off} m` }));
+  map.setView(at, 17, { animate: false });
+  map.panBy([0, box.offsetHeight / 2], { animate: false });   // keep the dot above the panel
+}
+const locate = L.control({ position: 'topleft' });
+locate.onAdd = () => {
+  const button = L.DomUtil.create('button', 'locate');
+  button.type = 'button';
+  button.textContent = 'My location';
+  L.DomEvent.disableClickPropagation(button);
+  const done = () => { button.disabled = false; button.textContent = 'My location'; };
+  button.onclick = () => {
+    if (!navigator.geolocation) return alert('This browser cannot give a location.');
+    button.disabled = true; button.textContent = 'Finding...';
+    navigator.geolocation.getCurrentPosition(
+      position => { done(); showHere(position); },
+      error => {
+        done();
+        alert(error.code === 1 ? 'Location is blocked. Allow it for this site in the browser settings.'
+                               : 'Could not find your location. Try again, outdoors if you can.');
+      },
+      { enableHighAccuracy: true, timeout: 20000 });
+  };
+  return button;
+};
+locate.addTo(map);
 
 function byDistrict(ad) {
   const d = DATA.districts.find(x => x.en === ad.en);

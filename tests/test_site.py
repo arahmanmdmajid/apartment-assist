@@ -91,6 +91,13 @@ class Site(unittest.TestCase):
         self.assertNotIn("permanent: true", page, "a place name shows only when its marker is tapped")
         self.assertIn("ads: saved, names, places", page, "kept with the synced list")
 
+    def test_my_location_can_be_shown_and_saved(self):
+        page = (ROOT / "public" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("'My location'", page)
+        self.assertIn("navigator.geolocation.getCurrentPosition(", page)
+        self.assertNotIn("watchPosition", page, "read only when asked, never tracked")
+        self.assertIn("'OUTSIDE the boundary'", page)
+
     def test_geometry_helpers(self):
         import build_data
         square = [(0, 0), (1, 0), (1, 1), (0, 1), (0, 0)]
