@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<meta charset="utf-8"><title>Apartment Assist</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+*{box-sizing:border-box}
+:root{--line:#dfe3e8;--mute:#5f6b7a;--accent:#14654f;--bg:#f5f6f8}
+body{margin:0;font:14px/1.45 system-ui,sans-serif;color:#1c2430;display:grid;grid-template-columns:400px 1fr;height:100vh;height:100dvh}
+aside{display:flex;flex-direction:column;min-height:0;background:var(--bg);border-right:1px solid var(--line)}
+header{padding:12px 14px 0;background:#fff;border-bottom:1px solid var(--line)}
+h1{font-size:17px;margin:0}header p{margin:2px 0 10px;color:var(--mute);font-size:12px}
+nav{display:flex;gap:4px}
+nav button{flex:1;border:0;border-bottom:3px solid transparent;border-radius:0;background:none;padding:8px 4px;color:var(--mute)}
+nav button[aria-selected=true]{border-bottom-color:var(--accent);color:#1c2430;font-weight:600}
+main{flex:1;overflow:auto;padding:12px 14px}
+button,aside input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);border-radius:6px;background:#fff;padding:5px 12px}
+button:disabled{cursor:default;color:var(--mute);background:var(--bg)}
+button.go{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+:focus-visible{outline:2px solid #1a73e8;outline-offset:1px}
+aside input,textarea{width:100%;padding:7px 8px;border:1px solid #c5ccd5;border-radius:6px;background:#fff}
+textarea{resize:vertical}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+form{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+form label{font-size:12px;color:var(--mute)}form label input{margin-top:2px;font-size:14px;color:#1c2430}
+.wide{grid-column:1/-1}
+h2{font-size:14px;margin:0 0 8px}
+select{display:block;width:100%;font:inherit;font-size:14px;color:#1c2430;padding:6px;border:1px solid #c5ccd5;border-radius:6px;background:#fff}
+.full{white-space:pre-wrap;font:inherit;margin:4px 0;max-height:220px;overflow:auto;background:var(--bg);padding:6px;border-radius:6px}
+summary{cursor:pointer;color:var(--accent)}
+.ad{border-top:1px solid #dfe3e8;padding:6px 0}
+.ad button{margin:4px 6px 0 0;padding:2px 8px}
+.card.chosen{outline:3px solid #1a73e8}
+.card{background:#fff;border:1px solid var(--line);border-left:5px solid #98a2b3;border-radius:8px;padding:9px 11px;margin-top:10px}
+.card.ok{border-left-color:#2e7d32}.card.warn{border-left-color:#ef6c00}.card.no{border-left-color:#c62828}
+.card.pin{cursor:pointer}.card.pin:hover{box-shadow:0 2px 8px #0002}
+.head{display:flex;justify-content:space-between;gap:8px;font-weight:600}
+.badge{font-size:12px;font-weight:600}.ok .badge{color:#2e7d32}.warn .badge{color:#b45309}.no .badge{color:#c62828}
+.sub{color:var(--mute);font-size:12px}.bad{color:#b00020;font-weight:600}
+.card .row{justify-content:space-between}
+#msg{color:#b00020;margin:8px 0 0}#msg:empty{display:none}
+footer{padding:8px 14px;font-size:11px;color:var(--mute);border-top:1px solid var(--line);background:#fff}
+footer i{display:inline-block;width:10px;height:10px;border-radius:50%;margin:0 3px 0 8px}
+#m{min-height:0;height:100%}
+.route{background:#fff;padding:8px 10px;font-size:13px;border-radius:8px;box-shadow:0 1px 6px #0004;display:none}
+.route .row{margin-top:4px}
+.leaflet-control-layers{border-radius:8px!important}
+.spot{display:flex;align-items:center;justify-content:center;border-radius:50%;border:2px solid #fff;color:#fff;font-weight:700;box-shadow:0 1px 4px #0006}
+.name span{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;font-weight:600;font-size:12px;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 3px #fff}
+.far .name{display:none}
+@media(max-width:800px){
+  body{display:flex;flex-direction:column;height:auto}
+  #m{order:-1;height:55vh;flex:none}main{overflow:visible}
+}
+</style>
+<aside>
+  <header>
+    <h1>Apartment Assist</h1>
+    <p>Screen rental listings on a map</p>
+    <nav role="tablist">
+      <button type="button" role="tab" data-tab="screen" aria-selected="true">Screen ads</button>
+      <button type="button" role="tab" data-tab="list">My list <span id="n"></span></button>
+      <button type="button" role="tab" data-tab="add">Add flat</button>
+    </nav>
+  </header>
+  <main>
+    <section id="tab-screen">
+      <textarea id="ads" rows="7" dir="auto" aria-label="Channel messages" placeholder="Paste one or more ads here. Put --- between ads if they are not separated correctly."></textarea>
+      <label class="sub">District for these ads<select id="force"><option value="">Detect from the text</option></select></label>
+      <div class="row"><button type="button" class="go" id="screen">Screen</button><button type="button" id="clear">Clear ads</button></div>
+      <div class="sub row" id="off"></div>
+      <div id="found"></div>
+    </section>
+    <section id="tab-spot" hidden></section>
+    <section id="tab-list" hidden><div id="b"></div></section>
+    <section id="tab-add" hidden>
+      <h2 id="ftitle">New flat</h2>
+      <form id="f">
+        <label class="wide">Pin: coordinates or full map link (or click the map). Leave empty to keep it on the district.<input name="pin" placeholder="24.4600, 39.6000"></label>
+        <label class="wide">District (used while there is no pin)<select name="district"><option value="">Unknown</option></select></label>
+        <label>Rent, SAR per year<input name="rent" type="number" min="0"></label>
+        <label>Bedrooms<input name="beds" type="number" min="0" max="20"></label>
+        <label class="wide">Note (floor, lift)<input name="note"></label>
+        <label class="wide">Listing link<input name="link" type="url"></label>
+        <label class="wide">Full ad text<textarea name="text" rows="6" dir="auto"></textarea></label>
+        <button class="go wide" id="submit">Add to my list</button>
+        <button type="button" class="wide" id="cancel" hidden>Cancel editing</button>
+      </form>
+      <div id="msg" role="alert"></div>
+    </section>
+  </main>
+  <footer>Haram:<i style="background:#2e7d32"></i>inside<i style="background:#ef6c00"></i>partly<i style="background:#c62828"></i>outside<br>
+    Drive times are estimates without live traffic. The boundary is traced from a photo, not official. Saved in this browser only.</footer>
+</aside>
+<div id="m"></div>
+<script src="map-data.js"></script>
+<script>
+// DATA.nodes: [lon, lat, driveMosque, driveWork, index into pts]
+const MAX_RENT = 25000, KY = 110750, KX = 111320 * Math.cos(24.47 * Math.PI / 180);
+const metres = (a, b) => Math.hypot((a[0] - b[0]) * KX, (a[1] - b[1]) * KY);
+
+function parsePin(text) {               // returns [lon, lat] or null
+  let s = text; try { s = decodeURIComponent(text); } catch (e) {}
+  const m = s.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || s.match(/(?:[?&](?:q|query|ll|destination)=|@)(-?\d+\.\d+),\s*\+?(-?\d+\.\d+)/)
+         || s.match(/^\s*(\d+\.\d+)\s*[,،\s]\s*(\d+\.\d+)\s*$/);
+  if (!m) return null;
+  const lat = +m[1], lon = +m[2];
+  return lat > 23 && lat < 26 && lon > 38 && lon < 41 ? [lon, lat] : null;   // within the mapped city
+}
+
+function gmaps(lat, lon, text = 'Open in Google Maps') {
+  const url = `https://www.google.com/maps/search/?api=1&query=${(+lat).toFixed(6)},${(+lon).toFixed(6)}`;
+  return Object.assign(document.createElement('a'), { href: url, textContent: text, target: '_blank', rel: 'noopener' });
+}
+
+function inside([x, y], r) {
+  let odd = false;
+  for (let i = 1; i < r.length; i++) {
+    const [x1, y1] = r[i - 1], [x2, y2] = r[i];
+    if ((y1 > y) !== (y2 > y) && x < (x2 - x1) * (y - y1) / (y2 - y1) + x1) odd = !odd;
+  }
+  return odd;
+}
+
+function toLine(p, r) {                  // metres from p to the nearest boundary segment
+  let best = Infinity;
+  for (let i = 1; i < r.length; i++) {
+    const ax = (r[i - 1][0] - p[0]) * KX, ay = (r[i - 1][1] - p[1]) * KY;
+    const dx = (r[i][0] - r[i - 1][0]) * KX, dy = (r[i][1] - r[i - 1][1]) * KY;
+    const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)));
+    best = Math.min(best, Math.hypot(ax + t * dx, ay + t * dy));
+  }
+  return best;
+}
+
+function check(p) {
+  const ring = DATA.haram, edge = Math.round(toLine(p, ring));
+  let node = null, gap = Infinity;
+  for (const n of DATA.nodes) { const d = metres(p, n); if (d < gap) { gap = d; node = n; } }
+  const out = { inside: inside(p, ring), edge, at: null };
+  if (gap <= 300) {                      // further than this there is no honest estimate
+    Object.assign(out, { at: node[4], drive: Math.round(node[2]), work: Math.round(node[3]) });
+  }
+  return out;
+}
+
+console.assert(parsePin('24.4600, 39.6000')[1] === 24.46, 'plain pin');
+console.assert(parsePin('https://maps.google.com/?q=24.46,39.6')[0] === 39.6, 'q= link');
+console.assert(parsePin('https://www.google.com/maps/@24.1,39.1,15z/data=!3d24.46!4d39.6')[1] === 24.46, 'place beats view centre');
+console.assert(parsePin('https://maps.app.goo.gl/abc') === null, 'short link');
+console.assert(parsePin(gmaps(24.46, 39.6).href)[0] === 39.6, 'our Google Maps link reads back');
+
+// Arabic spelling varies between ads, so compare a simplified form
+const norm = s => s.replace(/[ً-ْـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/[ىئ]/g, 'ي')
+  .replace(/ؤ/g, 'و').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+// a name matches with or without ال on each word, with or without the spaces, and with a dropped final ء
+const loosen = ar => norm(ar).replace(/^حي /, '').replace(/عبدال/, 'عبد ال').split(/\s+/)
+  .map(w => '(?:ال)?' + w.replace(/^ال/, '').replace(/^ابو/, 'اب[وي]').replace(/ء$/, 'ء?')).join('\\s*');
+// names that are also everyday words in ads: only believed right after حي
+const COMMON = ['الجمعة', 'الفتح', 'السلام', 'الدار', 'المطار', 'الدفاع', 'الإسكان', 'الحديقة', 'النخيل', 'السد', 'الزهرة',
+                'البركة', 'الخضراء', 'الصناعية', 'المدينة الصناعية', 'طيبة', 'الحرم الشريف', 'الراية', 'المصانع'].map(norm);
+const NAMES = DATA.districts.map(d => ({ d, key: loosen(d.ar), common: COMMON.includes(norm(d.ar)),
+                                        words: d.ar.trim().split(/\s+/).length }));
+
+// every district an ad names, best first: after حي, then after في / مخطط / ب, then a bare two-word name
+function findDistricts(s) {
+  const found = [], end = '(?![\\u0621-\\u064A])', start = '(?:^|[^\\u0621-\\u064A])';
+  for (const { d, key, common, words } of NAMES) {
+    const tries = [start + '(?:و|ب|ل|في )?(?:ال)?(?:حي|احياء)\\s*[:/\\-]?\\s*' + key + end];
+    if (!common) tries.push(start + '(?:و)?(?:(?:في|مخطط|منطقه)\\s+|ب(?=ال))' + key + end);
+    if (!common && words > 1) tries.push(start + key + end);
+    for (let rank = 0; rank < tries.length; rank++) {
+      const m = s.match(new RegExp(tries[rank]));
+      if (m) { found.push({ d, rank, at: m.index }); break; }
+    }
+  }
+  return found.sort((a, b) => a.rank - b.rank || a.at - b.at).map(x => x.d);
+}
+
+// districts seen in ads that have no location here yet
+const UNMAPPED = ['البدراني'];
+
+function parseAd(text) {
+  const s = norm(text);
+  const [district, ...also] = findDistricts(s);
+  const other = UNMAPPED.find(n => s.includes(norm(n)));
+  const asked = other ? [null, other] : s.match(/حي\s*[:/\-]?\s*([ء-ي]+(?: [ء-ي]+)?)/);
+  let rent = null;
+  const k = s.match(/(\d{1,3}(?:\.\d)?)\s*(?:الف|k\b)/i);
+  const full = s.match(/(?:ايجار|السعر|السنوي|سنوي)[^\d\n]{0,20}(\d{1,3}[,،]\d{3}|\d{4,6})(?!\d)/)
+            || s.match(/(?<!\d)(\d{1,3}[,،]\d{3}|\d{4,6})\s*(?:ريال|سنوي)/);
+  // "للإيجار 20" means 20 thousand; the range keeps room counts and years out
+  const short = s.match(/(?:للايجار|الايجار(?: السنوي)?|السعر)\s*:?\s*(\d{1,3})(?![\d,،.]|\s*(?:غرف|متر|م\s))/);
+  if (k) rent = Math.round(+k[1] * 1000);
+  else if (full) rent = +full[1].replace(/[,،]/g, '');
+  else if (short && +short[1] >= 8 && +short[1] <= 200) rent = short[1] * 1000;
+  const rooms = s.match(/(\d+)\s*(?:غرف|غرفه)/);
+  return { district: district || null, also: also.map(d => d.en), asked: asked ? asked[1] : '', rent,
+           monthly: /شهري/.test(s) && !/سنوي/.test(s), rooms: rooms ? +rooms[1] : '' };
+}
+
+function verdict(a) {
+  const d = a.district;
+  if (a.rent && !a.monthly && a.rent > MAX_RENT) return ['SKIP: over budget', true];
+  if (!d) return [a.asked ? `District "${a.asked}" not in my list: ask for pin` : 'No district found: ask for pin', false];
+  if (d.share === 0) return ['SKIP: OUTSIDE Haram', true];
+  const budget = a.rent ? (a.monthly ? ', monthly price: check yearly' : '') : ', ask the rent';
+  if (d.share < 0.99) return [`Partly inside (${Math.max(1, Math.round(d.share * 100))}% of roads): ask for pin` + budget, false];
+  return ['Inside Haram: ask for pin' + budget, false];
+}
+
+const UNIT = /\n(?=[^\n]{0,6}(?:الشقة|الشقه|الدور|الملحق)\s+(?:ال[أا]ولى|ال[أا]ولي|الثانية|الثانيه|الثالثة|الثالثه|الرابعة|الرابعه)\s*[\/:\-]?[ \t]*\n)/;
+const splitUnits = ad => {
+  const [head, ...units] = ad.split(UNIT);
+  if (units.length < 2) return [ad];
+  const title = head.trim().split('\n')[0];
+  return units.map(u => `${title} - ${u.trim()}`);
+};
+const splitAds = t => t.split(/\n\s*-{3,}\s*\n|\n(?=[^\n]*(?:شقة|شقه|شقتين|شقق|دور|فيلا|ملحق|استديو|استوديو|غرفة|غرف)[^\n]*لل[إا]يجار)/)
+  .filter(x => /[ء-ي]/.test(x)).flatMap(splitUnits);
+
+{
+  const t = parseAd('شقة للإيجار في حي العزيزية خلف السيف غاليري\n○ 5 غرف\nالإيجار السنوي 23 الف\nواتساب 0500000000');
+  console.assert(t.district && t.district.en === 'Al Aziziyah' && t.rent === 23000 && t.rooms === 5, 'sample ad', t);
+  console.assert(parseAd('الإيجار السنوي ٢٠٬٠٠٠ ريال'.replace('٬', ',')).rent === 20000, 'arabic digits');
+  console.assert(parseAd('متاحة يوم الجمعة 0500000000').district === null && parseAd('0500000000').rent === null, 'no false match');
+  const u = parseAd('شقة نظيفة في البدراني\n○ 3 غرف\nللايجار 20 على دفعتين');
+  console.assert(!u.district && u.asked === 'البدراني' && u.rent === 20000 && u.rooms === 3, 'unmapped district, short rent', u);
+  console.assert(parseAd('للايجار 3 غرف').rent === null, 'room count is not rent');
+  console.assert(parseAd('شقة في العزيزية').district.en === 'Al Aziziyah', 'district without حي');
+  const dist = x => (parseAd(x).district || {}).en;
+  for (const x of ['شقة في حمراء الأسد', 'حي حمرا الاسد', 'بحي حمراءالأسد', 'للإيجار حمراء الأسد'])
+    console.assert(dist(x) === 'Hamra Al Asad', 'spelling', x, dist(x));
+  console.assert(dist('حي: عزيزية') === 'Al Aziziyah' && dist('مخطط الملك فهد') === 'King Fahd' && dist('حي بني عبد الأشهل') === 'Bani Abdul Ashhal', 'forms');
+  console.assert(dist('قريب من الجامعة الإسلامية') === undefined && dist('في الجمعة') === undefined, 'landmarks');
+  const two = parseAd('شقة في حي قربان قريب من حي العزيزية');
+  console.assert(two.district.en === 'Qurban' && two.also[0] === 'Al Aziziyah', 'two districts', two);
+  const units = splitAds('شقتين للإيجار في حمراء الأسد\n\nالشقة الأولى/\n○ 4 غرف\nالإيجار 20 ريال سنوي وشهري\n\nالشقة الثانية /\nملحق\nالإيجار السنوي: 23 الف ويقبل شهري').map(parseAd);
+  console.assert(units.length === 2 && units[0].rent === 20000 && units[1].rent === 23000 &&
+    units.every(u => u.district.en === 'Hamra Al Asad' && !u.monthly), 'two flats in one ad', units);
+  console.assert(splitAds('شقة للإيجار في حي قربان\n20 الف\nشقة للإيجار في حي العزيزية').length === 2, 'split');
+}
+
+const tabs = [...document.querySelectorAll('[role=tab]')];
+function openTab(name) {
+  for (const t of tabs) {
+    t.setAttribute('aria-selected', t.dataset.tab === name);
+    document.getElementById('tab-' + t.dataset.tab).hidden = t.dataset.tab !== name;
+  }
+  document.getElementById('tab-spot').hidden = name !== 'spot';   // opened from a hotspot, no tab button
+}
+tabs.forEach(t => t.onclick = () => openTab(t.dataset.tab));
+
+const el = (parent, tag, text = '', cls = '') =>
+  parent.appendChild(Object.assign(document.createElement(tag), { textContent: text, className: cls }));
+const toneOf = d => !d ? '' : d.share === 0 ? 'no' : d.share < 0.99 ? 'warn' : 'ok';
+const COLOR = { ok: '#2e7d32', warn: '#ef6c00', no: '#c62828' };
+
+document.getElementById('screen').onclick = () => {
+  const found = document.getElementById('found');
+  found.textContent = '';
+  const ads = splitAds(document.getElementById('ads').value);
+  if (!ads.length) { found.textContent = 'Paste an Arabic listing first.'; return; }
+  ads.forEach(ad => {
+    const a = parseAd(ad), chosen = byName(document.getElementById('force').value);
+    if (chosen) Object.assign(a, { district: chosen, also: [] });
+    const d = a.district, [v, bad] = verdict(a);
+    const card = el(found, 'div', '', 'card ' + (bad ? 'no' : toneOf(d)));
+    const head = el(card, 'div', '', 'head');
+    el(head, 'span', d ? `${d.en} \u2068${d.ar}\u2069` : a.asked || 'District unknown');
+    el(head, 'span', a.rent ? a.rent.toLocaleString() + (a.monthly ? ' monthly' : '') : 'rent ?');
+    el(card, 'div', v, 'badge');
+    if (a.also.length) el(card, 'div', 'Ad also names ' + a.also.join(', '), 'sub');
+    el(card, 'div', [a.rooms && a.rooms + ' rooms', d && `drive: Mosque ${d.drive} min, work ${d.work} min`].filter(Boolean).join(' · '), 'sub');
+    el(card, 'div', ad.trim().split('\n')[0].replace(/[\d٠-٩][\d٠-٩ -]{7,}/g, '').slice(0, 90), 'sub').dir = 'auto';
+    const key = remember(ad, a);
+    const add = el(el(card, 'div', '', 'row'), 'button');
+    const done = () => { add.textContent = 'In list'; add.disabled = true; };
+    add.type = 'button'; add.textContent = 'Add to list';
+    if (flats.some(f => f.key === key)) done();
+    add.onclick = () => {
+      if (!flats.some(f => f.key === key)) flats.push(fromAd(key));
+      done(); save();
+    };
+  });
+  saveAds(); drawSpots(true);
+};
+
+const KEY = 'assist-flats';
+let flats = [];
+try { flats = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) {}
+
+const map = L.map('m', { zoomControl: false }).setView([24.4672, 39.6111], 13);
+L.control.zoom({ position: 'topleft' }).addTo(map);
+const esri = name => L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/${name}/MapServer/tile/{z}/{y}/{x}`,
+  { attribution: 'Tiles &copy; Esri | Data &copy; OpenStreetMap contributors', maxZoom: 19 });
+const street = esri('World_Street_Map'), satellite = esri('World_Imagery').addTo(map);
+
+map.createPane('districts').style.zIndex = 350;      // under the boundary and routes
+const areas = L.layerGroup();
+for (const [en, rings] of DATA.shapes) {
+  const d = DATA.districts.find(x => x.en === en);
+  if (!d) continue;
+  const color = COLOR[toneOf(d)];
+  L.polygon(rings.map(r => [r]), { pane: 'districts', color, weight: 2.5, fillOpacity: .1 })
+    .bindTooltip(`${d.en} \u2068${d.ar}\u2069 · Mosque ${d.drive} min, work ${d.work} min`, { sticky: true }).addTo(areas);
+  L.marker(d.at, { interactive: false, keyboard: false, icon: L.divIcon({ className: 'name', iconSize: [0, 0], html: `<span>${d.en}</span>` }) }).addTo(areas);
+}
+// names would pile up when zoomed out
+const labels = () => map.getContainer().classList.toggle('far', map.getZoom() < 13);
+map.on('zoomend', labels); labels();
+const boundary = L.polygon(DATA.haram.map(([x, y]) => [y, x]), { color: '#d50000', weight: 3, fill: false, interactive: false }).addTo(map);
+const parks = L.layerGroup(DATA.parks.map(p => L.polygon(p, { color: '#2e7d32', weight: 1, fillOpacity: .4, interactive: false }))).addTo(map);
+L.circleMarker([24.4672, 39.6111], { radius: 7 }).addTo(map).bindTooltip("Prophet's Mosque");
+L.circleMarker([24.4596, 39.60057], { radius: 7, color: '#6a1b9a' }).addTo(map).bindTooltip('Work');
+const marks = L.layerGroup().addTo(map), routes = L.layerGroup().addTo(map), spots = L.layerGroup().addTo(map);
+L.control.layers({ 'Street map': street, 'Satellite': satellite },
+  { 'Districts': areas, 'Haram boundary': boundary, 'Parks': parks, 'Ad hotspots': spots, 'My flats': marks },
+  { collapsed: matchMedia('(max-width:800px)').matches }).addTo(map);
+
+// screened ads, with their full text; stays in this browser
+const ADS_KEY = 'assist-ads';
+let saved = {};
+try { saved = JSON.parse(localStorage.getItem(ADS_KEY)) || {}; } catch (e) {}
+
+function remember(text, a) {             // keyed by a hash of the text, so pasting an ad twice counts once
+  const s = norm(text).replace(/\d{9,}/g, '').replace(/\s+/g, ' ').trim();
+  let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0;
+  saved[h] = { text: text.trim(), en: a.district && a.district.en, asked: a.asked, rent: a.rent, monthly: a.monthly, rooms: a.rooms,
+               title: text.trim().split('\n').filter(x => x.trim()).slice(0, / - /.test(text.split('\n')[0]) ? 2 : 1).join(' ').replace(/[\d٠-٩][\d٠-٩ -]{7,}/g, '').slice(0, 70) };
+  return h;
+}
+function saveAds() {
+  try { localStorage.setItem(ADS_KEY, JSON.stringify(saved)); }
+  catch (e) { alert('Could not save the screened ads in this browser.'); }
+}
+
+const byName = en => DATA.districts.find(x => x.en === en);
+const money = (rent, monthly) => rent ? rent.toLocaleString() + (monthly ? ' monthly' : ' SAR') : 'rent ?';
+for (const select of [document.getElementById('force'), document.querySelector('[name=district]')])
+  for (const d of [...DATA.districts].sort((a, b) => a.en.localeCompare(b.en)))
+    select.add(new Option(`${d.en} ⁨${d.ar}⁩`, d.en));
+
+function fullText(parent, text, title) {
+  if (!text) { if (title) el(parent, 'div', title, 'sub').dir = 'auto'; return; }
+  const more = el(parent, 'details');
+  el(more, 'summary', title || 'Full ad').dir = 'auto';
+  el(more, 'pre', text, 'full').dir = 'auto';
+}
+
+// a list entry made from a screened ad; no location yet
+function fromAd(key) {
+  const x = saved[key];
+  return { key: +key, p: null, rent: x.rent, beds: x.rooms, note: x.title, link: '', text: x.text,
+           ad: { en: x.en, asked: x.asked, monthly: x.monthly } };
+}
+
+function adEntry(parent, key) {
+  const a = saved[key], box = el(parent, 'div', '', 'ad');
+  el(box, 'b', money(a.rent, a.monthly) + (a.rooms ? `, ${a.rooms} rooms` : '') + (!a.monthly && a.rent > MAX_RENT ? ' (over budget)' : ''));
+  fullText(box, a.text, a.title);
+  if (!a.text) el(box, 'div', 'Screen this ad again to keep its full text.', 'sub');
+  el(box, 'button', 'Edit / set location').onclick = () => edit(flats.find(f => f.key === +key) || fromAd(key));
+  el(box, 'button', 'Delete').onclick = () => {
+    if (!confirm('Delete this ad? It also leaves your list.')) return;
+    delete saved[key]; flats = flats.filter(f => f.key !== +key); saveAds(); save();
+  };
+}
+
+let shown = null;                        // district whose detail is in the panel
+function districtDetail(d, keys) {
+  shown = d.en;
+  const box = document.getElementById('tab-spot');
+  box.textContent = '';
+  el(box, 'h2', `${d.en} ⁨${d.ar}⁩: ${keys.length} ad(s)`);
+  el(box, 'div', `Typical drive: Mosque ${d.drive} min, work ${d.work} min`, 'sub');
+  box.appendChild(gmaps(...d.at, 'Open district in Google Maps'));
+  el(el(box, 'div', '', 'row'), 'button', 'Add more ads here', 'go').onclick = () => {
+    document.getElementById('force').value = d.en;
+    openTab('screen'); document.getElementById('ads').value = ''; document.getElementById('ads').focus();
+  };
+  [...keys].sort((x, y) => (saved[x].rent || 1e9) - (saved[y].rent || 1e9)).forEach(key => adEntry(box, key));
+}
+const toPanel = node => node.scrollIntoView({ block: 'nearest' });   // on phones the panel is below the map
+
+function drawSpots(zoom) {
+  spots.clearLayers();
+  const groups = new Map(), off = document.getElementById('off'), lost = [];
+  for (const [key, a] of Object.entries(saved)) {
+    if (flats.some(f => f.key === +key && f.p)) continue;     // it has its own point now
+    const d = byName(a.en);
+    if (!d) { lost.push(key); continue; }
+    if (!groups.has(d)) groups.set(d, []);
+    groups.get(d).push(key);
+  }
+  groups.forEach((keys, d) => {
+    const color = COLOR[toneOf(d)], size = Math.min(46, 24 + 3 * keys.length);
+    L.marker(d.at, { icon: L.divIcon({ className: '', iconSize: [size, size],
+      html: `<div class="spot" style="width:${size}px;height:${size}px;background:${color}">${keys.length}</div>` }) })
+      .on('click', () => { districtDetail(d, keys); openTab('spot'); toPanel(document.getElementById('tab-spot')); })
+      .bindTooltip(d.en).addTo(spots);
+  });
+  if (!document.getElementById('tab-spot').hidden) {          // keep an open detail up to date
+    const open = [...groups].find(([d]) => d.en === shown);
+    if (open) districtDetail(...open); else openTab('screen');
+  }
+  off.textContent = '';
+  if (lost.length) {
+    const more = el(off, 'details');
+    el(more, 'summary', `${lost.length} ad(s) not on the map (no known district)`);
+    lost.forEach(key => adEntry(more, key));
+  }
+  if (zoom && groups.size) map.fitBounds([...groups.keys()].map(d => d.at), { padding: [40, 40], maxZoom: 13 });
+}
+document.getElementById('clear').onclick = () => {
+  if (confirm('Delete all screened ads? Your list is kept.')) { saved = {}; saveAds(); drawSpots(); }
+};
+
+// name, colour; order matches DATA.next
+const ROUTES = [['Drive to Mosque', '#ef6c00', 'drive'], ['Drive to work', '#6a1b9a', 'work']];
+const legend = L.control({ position: 'bottomleft' });
+legend.onAdd = () => L.DomUtil.create('div', 'route');
+legend.addTo(map);
+L.DomEvent.disableClickPropagation(legend.getContainer());
+
+function path(start, next) {             // follow the next-hop list to the destination
+  const line = [];
+  for (let i = start; i !== -1; i = next[i]) line.push([DATA.pts[i][1], DATA.pts[i][0]]);
+  return line;
+}
+
+function showRoute(p) {
+  routes.clearLayers();
+  const r = check(p), box = legend.getContainer();
+  box.style.display = 'block';
+  if (r.at === null) { box.textContent = 'No mapped road near this spot, so no route. '; box.appendChild(gmaps(p[1], p[0])); return; }
+  box.textContent = '';
+  const all = [];
+  ROUTES.forEach(([name, color, key], k) => {
+    const line = [[p[1], p[0]], ...path(r.at, DATA.next[k])];
+    L.polyline(line, { color, weight: k ? 4 : 6, opacity: .9, interactive: false }).addTo(routes);
+    all.push(...line);
+    const row = box.appendChild(document.createElement('div'));
+    row.textContent = '\u2501 ' + name + ': ' + r[key] + ' min';
+    row.style.color = color;
+  });
+  const row = el(box, 'div', '', 'row');
+  row.appendChild(gmaps(p[1], p[0]));
+  el(row, 'button', 'Add this spot').onclick = () => {
+    form.pin.value = p[1].toFixed(6) + ', ' + p[0].toFixed(6);
+    openTab('add'); form.rent.focus();
+  };
+  map.fitBounds(all, { padding: [30, 30] });
+}
+
+const form = document.getElementById('f'), msg = document.getElementById('msg');
+map.on('click', e => {
+  form.pin.value = e.latlng.lat.toFixed(6) + ', ' + e.latlng.lng.toFixed(6);
+  showRoute([e.latlng.lng, e.latlng.lat]);
+});
+
+function byDistrict(ad) {
+  const d = DATA.districts.find(x => x.en === ad.en);
+  if (!d) return { inside: false, where: `${ad.asked || 'District unknown'}: need pin` };
+  const where = d.share === 0 ? 'OUTSIDE' : d.share < 0.99 ? 'Partly inside' : 'Inside';
+  return { inside: d.share >= 0.99, bad: d.share < 0.99, d, where: `${where} (${d.en}, no pin)`, drive: d.drive, work: d.work };
+}
+
+function render() {
+  const body = document.getElementById('b');
+  body.textContent = ''; marks.clearLayers(); routes.clearLayers(); legend.getContainer().style.display = 'none';
+  document.getElementById('n').textContent = flats.length ? `(${flats.length})` : '';
+  if (!flats.length) el(body, 'p', 'Nothing here yet. Screen an ad and press "Add to list", or add a flat with a pin.', 'sub');
+  // inside the boundary first, then within budget, then shortest total drive
+  const rows = flats.map(f => ({ f, r: f.p ? check(f.p) : byDistrict(f.ad) })).sort((a, b) =>
+    (b.r.inside - a.r.inside) || ((a.f.rent > MAX_RENT) - (b.f.rent > MAX_RENT)) || ((a.r.drive + a.r.work || 1e9) - (b.r.drive + b.r.work || 1e9)));
+  rows.forEach(({ f, r }) => {
+    const near = f.p && r.edge < 500;
+    const tone = f.p ? (!r.inside ? 'no' : near ? 'warn' : 'ok') : toneOf(r.d);
+    const card = el(body, 'div', '', 'card ' + tone + (f.p ? ' pin' : ''));
+    const head = el(card, 'div', '', 'head');
+    el(head, 'span', f.beds ? f.beds + ' rooms' : 'Flat');
+    el(head, 'span', f.rent ? f.rent.toLocaleString() + (f.ad?.monthly ? ' monthly' : '') : 'rent ?', f.rent > MAX_RENT ? 'bad' : '');
+    el(card, 'div', !f.p ? r.where : (r.inside ? 'Inside' : 'OUTSIDE') + (near ? `, ${r.edge} m from line: verify` : ''), 'badge');
+    const times = el(card, 'div', '', 'sub');
+    el(times, 'span', `Mosque ${r.drive ?? 'n/a'} min`, r.drive > 15 ? 'bad' : '');
+    el(times, 'span', ' · ');
+    el(times, 'span', `work ${r.work ?? 'n/a'} min`, r.work > 15 ? 'bad' : '');
+    if (f.note && f.note !== saved[f.key]?.title) el(card, 'div', f.note, 'sub').dir = 'auto';
+    fullText(card, f.text, 'Full ad');
+    const row = el(card, 'div', '', 'row'), links = el(row, 'span');
+    if (f.p) links.appendChild(gmaps(f.p[1], f.p[0], 'Google Maps'));
+    else if (r.d) links.appendChild(gmaps(...r.d.at, 'District on Google Maps'));
+    if (/^https?:\/\//i.test(f.link)) {
+      el(links, 'span', ' · ');
+      Object.assign(el(links, 'a', 'Listing'), { href: f.link, target: '_blank', rel: 'noopener' });
+    }
+    const buttons = el(row, 'span');
+    el(buttons, 'button', f.p ? 'Edit' : 'Edit / set location').onclick = () => edit(f);
+    el(buttons, 'button', 'Remove').onclick = () => { flats.splice(flats.indexOf(f), 1); if (editing === f) stopEdit(); save(); };
+    if (!f.p) return;
+    const show = () => { showRoute(f.p); document.getElementById('m').scrollIntoView({ block: 'nearest' }); };
+    card.tabIndex = 0;
+    card.onclick = e => { if (!e.target.closest('a,button,details')) show(); };
+    card.onkeydown = e => { if (e.key === 'Enter' && e.target === card) show(); };
+    L.marker([f.p[1], f.p[0]]).on('click', () => {
+      showRoute(f.p); openTab('list');
+      body.querySelectorAll('.chosen').forEach(c => c.classList.remove('chosen'));
+      card.classList.add('chosen');
+      const more = card.querySelector('details');
+      if (more) more.open = true;
+      toPanel(card);
+    }).addTo(marks);
+  });
+}
+
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(flats)); }
+  catch (e) { alert('Could not save in this browser. The list will be lost when you close the page.'); }
+  render(); drawSpots();
+}
+
+let editing = null;
+function stopEdit() {
+  editing = null; form.reset(); msg.textContent = '';
+  document.getElementById('ftitle').textContent = 'New flat';
+  document.getElementById('submit').textContent = 'Add to my list';
+  document.getElementById('cancel').hidden = true;
+}
+function edit(f) {
+  stopEdit(); editing = f;
+  form.pin.value = f.p ? f.p[1].toFixed(6) + ', ' + f.p[0].toFixed(6) : '';
+  form.district.value = f.ad?.en || '';
+  for (const k of ['rent', 'beds', 'note', 'link', 'text']) form[k].value = f[k] ?? '';
+  document.getElementById('ftitle').textContent = f.p ? 'Edit flat: click the map to move the pin' : 'Edit ad: click the map to set its location';
+  document.getElementById('submit').textContent = 'Save changes';
+  document.getElementById('cancel').hidden = false;
+  map.closePopup(); openTab('add');
+  if (f.p) showRoute(f.p);
+}
+document.getElementById('cancel').onclick = () => { stopEdit(); openTab('list'); };
+
+form.onsubmit = e => {
+  e.preventDefault();
+  const typed = form.pin.value.trim(), p = typed ? parsePin(typed) : null;
+  if (typed && !p) { msg.textContent = 'Pin not understood. Use "24.46, 39.60" or a full map link. Short links (maps.app.goo.gl) do not work: open one and copy the full address, or click the spot on the map.'; return; }
+  if (!p && !editing && !form.district.value) { msg.textContent = 'Give a pin or choose a district.'; return; }
+  const f = editing || {};
+  Object.assign(f, { p, rent: +form.rent.value || null, beds: form.beds.value, note: form.note.value, link: form.link.value,
+                     text: form.text.value.trim(), ad: { en: form.district.value || null, asked: f.ad?.asked, monthly: f.ad?.monthly } });
+  if (!flats.includes(f)) flats.push(f);
+  if (saved[f.key]) {                      // keep the district point in step with the correction
+    Object.assign(saved[f.key], { en: f.ad.en, rent: f.rent, rooms: f.beds, text: f.text });
+    saveAds();
+  }
+  stopEdit(); save(); openTab('list');
+  if (p) showRoute(p);
+};
+render();
+drawSpots();
+</script>
+
