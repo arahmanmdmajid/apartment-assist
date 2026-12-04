@@ -219,8 +219,10 @@ const splitUnits = ad => {
   const title = head.trim().split('\n')[0];
   return units.map(u => `${title} - ${u.trim()}`);
 };
-const splitAds = t => t.split(/\n\s*-{3,}\s*\n|\n(?=[^\n]*(?:شقة|شقه|شقتين|شقق|دور|فيلا|ملحق|استديو|استوديو|غرفة|غرف)[^\n]*لل[إا]يجار)/)
-  .filter(x => /[ء-ي]/.test(x)).flatMap(splitUnits);
+const splitMessages = t => t.split(/\n\s*-{3,}\s*\n|\n(?=[^\n]*(?:شقة|شقه|شقتين|شقق|دور|فيلا|ملحق|استديو|استوديو|غرفة|غرف)[^\n]*لل[إا]يجار)/)
+  .filter(x => /[ء-ي]/.test(x));
+// the rules read one flat at a time; the AI is given the whole message and splits it itself
+const splitAds = t => splitMessages(t).flatMap(splitUnits);
 
 {
   const t = parseAd('شقة للإيجار في حي العزيزية خلف السيف غاليري\n○ 5 غرف\nالإيجار السنوي 23 الف\nواتساب 0500000000');
@@ -241,6 +243,7 @@ const splitAds = t => t.split(/\n\s*-{3,}\s*\n|\n(?=[^\n]*(?:شقة|شقه|شق�
   const units = splitAds('شقتين للإيجار في حمراء الأسد\n\nالشقة الأولى/\n○ 4 غرف\nالإيجار 20 ريال سنوي وشهري\n\nالشقة الثانية /\nملحق\nالإيجار السنوي: 23 الف ويقبل شهري').map(parseAd);
   console.assert(units.length === 2 && units[0].rent === 20000 && units[1].rent === 23000 &&
     units.every(u => u.district.en === 'Hamra Al Asad' && !u.monthly), 'two flats in one ad', units);
+  console.assert(splitMessages('شقتين للإيجار\n\nالشقة الأولى/\n4 غرف\n\nالشقة الثانية /\nملحق').length === 1, 'the AI gets a two-flat ad whole');
   console.assert(splitAds('شقة للإيجار في حي قربان\n20 الف\nشقة للإيجار في حي العزيزية').length === 2, 'split');
 }
 
@@ -293,7 +296,7 @@ function merge(rules, ai, single = true) {
 // each flat in one piece of text: read by the AI when it can be, by the rules when not
 async function read(ad) {
   const rules = parseAd(ad);
-  const byRules = reason => [[ad, { ...rules, notes: reason ? ['Read by rules: ' + reason] : [] }]];
+  const byRules = reason => splitUnits(ad).map(unit => [unit, { ...parseAd(unit), notes: reason ? ['Read by rules: ' + reason] : [] }]);
   if (mode === 'local') return byRules('');
   if (mode !== 'synced') return byRules('enter the password to use AI');
   try {
@@ -335,7 +338,7 @@ function addCard(found, ad, a) {
 document.getElementById('screen').onclick = async e => {
   const button = e.currentTarget, found = document.getElementById('found');
   found.textContent = '';
-  const ads = splitAds(document.getElementById('ads').value);
+  const ads = splitMessages(document.getElementById('ads').value);
   if (!ads.length) { found.textContent = 'Paste an Arabic listing first.'; return; }
   button.disabled = true;
   try {
