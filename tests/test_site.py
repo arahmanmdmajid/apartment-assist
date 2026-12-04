@@ -24,6 +24,7 @@ class Site(unittest.TestCase):
     def test_destinations_have_their_own_icons(self):
         page = (ROOT / "public" / "index.html").read_text(encoding="utf-8")
         self.assertIn("function destination(", page)
+        self.assertIn("destination([24.4672, 39.6111], GREEN_DOME,", page)
         self.assertNotIn("L.circleMarker([24.", page)
 
     def test_map_data_has_what_the_page_reads(self):

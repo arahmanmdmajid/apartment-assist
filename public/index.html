@@ -445,7 +445,16 @@ function destination(at, icon, color, name) {
     html: `<div class="dest" style="border-color:${color}">${icon}</div>` }) })
     .addTo(map).bindTooltip(name, { direction: 'top', offset: [0, -16] });
 }
-destination([24.4672, 39.6111], '\u{1F54C}', '#ef6c00', "Prophet's Mosque");
+// the Green Dome: crescent, spire, ribbed dome on its drum and the base below
+const GREEN_DOME = `<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+  <path d="M12 .6a1.7 1.7 0 1 0 1.5 2.5 1.3 1.3 0 1 1-1.5-2.5z" fill="#c9971c"/>
+  <path d="M11.5 3.6h1v3h-1z" fill="#c9971c"/>
+  <path d="M12 6c1 1.6 7 3.6 7 9.2 0 1-.2 1.800-.5 2.5h-13c-.3-.7-.5-1.5-.5-2.5C5 9.6 11 7.600 12 6z" fill="#1e8e4e"/>
+  <path d="M12 6.500v11M12 6.500C9.500 9 8.200 13 8.500 17.500M12 6.500c2.500 2.500 3.800 6.500 3.500 11" fill="none" stroke="#0f5c31" stroke-width=".7"/>
+  <path d="M5 17.500h14v2.300H5z" fill="#b9bec6"/>
+  <path d="M4 19.800h16V23H4z" fill="#8d949e"/>
+</svg>`;
+destination([24.4672, 39.6111], GREEN_DOME, '#ef6c00', "Prophet's Mosque");
 destination([24.4596, 39.60057], '\u{1F4BC}', '#6a1b9a', 'Work');
 const marks = L.layerGroup().addTo(map), routes = L.layerGroup().addTo(map), spots = L.layerGroup().addTo(map);
 L.control.layers({ 'Street map': street, 'Satellite': satellite },
