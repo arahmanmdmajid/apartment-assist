@@ -330,6 +330,7 @@ function addCard(found, ad, a) {
   add.type = 'button'; add.textContent = 'Add to list';
   if (flats.some(f => f.key === key)) done();
   add.onclick = () => {
+    if (!saved[key]) { remember(ad, a); saveAds(); }   // deleted since it was screened
     if (!flats.some(f => f.key === key)) flats.push(fromAd(key));
     done(); save();
   };
@@ -474,7 +475,12 @@ function drawSpots(zoom) {
   if (zoom && groups.size) map.fitBounds([...groups.keys()].map(d => d.at), { padding: [40, 40], maxZoom: 13 });
 }
 document.getElementById('clear').onclick = () => {
-  if (confirm('Delete all screened ads? Your list is kept.')) { saved = {}; saveAds(); drawSpots(); }
+  if (Object.keys(saved).length) {
+    if (!confirm('Delete all screened ads? Your list is kept.')) return;
+    saved = {}; saveAds(); drawSpots();
+  }
+  for (const id of ['ads', 'force']) document.getElementById(id).value = '';
+  document.getElementById('found').textContent = '';
 };
 
 // name, colour; order matches DATA.next
