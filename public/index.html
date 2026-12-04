@@ -189,6 +189,12 @@ let names = {};
 const nameKey = name => norm(name || '').trim();
 const own = name => DATA.districts.find(d => d.en === names[nameKey(name)]) || null;
 
+// A rent is monthly only when the ad says so and the figure is not a year's rent.
+// "In two instalments" alone is how a yearly rent is paid.
+const MONTHLY_MAX = 8000;                // ponytail: a fixed line; raise it if real monthly rents pass it
+const saysMonthly = s => /شهري|بالشهر|للشهر|في الشهر|كل شهر/.test(s);
+const isMonthly = (said, rent) => said && !(rent >= MONTHLY_MAX);
+
 function parseAd(text) {
   const s = norm(text);
   const [district, ...also] = findDistricts(s);
@@ -204,7 +210,8 @@ function parseAd(text) {
   else if (short && +short[1] >= 8 && +short[1] <= 200) rent = short[1] * 1000;
   const rooms = s.match(/(\d+)\s*(?:غرف|غرفه)/);
   return { district: district || own(asked && asked[1]), also: also.map(d => d.en), asked: asked ? asked[1] : '', rent,
-           monthly: /شهري/.test(s) && !/سنوي/.test(s), rooms: rooms ? +rooms[1] : '' };
+           saysMonthly: saysMonthly(s), monthly: isMonthly(saysMonthly(s) && !/سنوي/.test(s), rent),
+           rooms: rooms ? +rooms[1] : '' };
 }
 
 function verdict(a) {
@@ -241,6 +248,7 @@ const splitAds = t => splitMessages(t).flatMap(splitUnits);
   console.assert(parseAd('حي المثال').district.en === 'Qurban', 'a name the user set');
   names = {};
   console.assert(parseAd('للايجار 3 غرف').rent === null, 'room count is not rent');
+  console.assert(!parseAd('الإيجار 23 الف ويقبل شهري').monthly && parseAd('الإيجار الشهري 2000 ريال').monthly, 'monthly');
   console.assert(parseAd('شقة في العزيزية').district.en === 'Al Aziziyah', 'district without حي');
   const dist = x => (parseAd(x).district || {}).en;
   for (const x of ['شقة في حمراء الأسد', 'حي حمرا الاسد', 'بحي حمراءالأسد', 'للإيجار حمراء الأسد'])
@@ -284,10 +292,13 @@ function merge(rules, ai, single = true) {
   if (name && !named) notes.push(`AI read the district as "${name}", not in my list`);
   if (single && named && rules.district && named !== rules.district) notes.push('AI and rules disagree on district. Rules: ' + rules.district.en);
   if (single && rent && rules.rent && rent !== rules.rent) notes.push('AI and rules disagree on rent. Rules: ' + rules.rent.toLocaleString());
-  if (ai.period === 'unclear' && (rent || rules.rent)) notes.push('Confirm whether the rent is yearly or monthly');
+  const amount = rent ?? (single ? rules.rent : null);
+  const said = ai.period === 'monthly' ? true : ai.period === 'yearly' ? false : rules.monthly;
+  const monthly = isMonthly(said && rules.saysMonthly, amount);
+  if ((ai.period === 'unclear' && (rent || rules.rent)) || (ai.period === 'monthly' && !monthly))
+    notes.push('Confirm whether the rent is yearly or monthly');
   return { ...rules, district, also: rules.also.filter(x => x !== district?.en), asked: name || rules.asked,
-           rent: rent ?? (single ? rules.rent : null), rooms: rooms ?? (single ? rules.rooms : ''),
-           monthly: ai.period === 'monthly' ? true : ai.period === 'yearly' ? false : rules.monthly, notes,
+           rent: amount, rooms: rooms ?? (single ? rules.rooms : ''), monthly, notes,
            translation: typeof ai.translation === 'string' ? ai.translation.trim() : '' };
 }
 
@@ -300,7 +311,10 @@ function merge(rules, ai, single = true) {
   const odd = merge(rules, { district: 'مكان غير معروف', rent_sar: 5, period: 'monthly', rooms: 99 });
   const second = merge(rules, { district: 'قربان', rent_sar: null, period: 'yearly', rooms: null }, false);
   console.assert(second.rent === null && second.rooms === '', 'no borrowed values between flats', second);
-  console.assert(odd.district.en === 'Qurban' && odd.rent === 20000 && odd.rooms === 3 && odd.monthly && odd.notes.length === 1, 'odd values', odd);
+  console.assert(odd.district.en === 'Qurban' && odd.rent === 20000 && odd.rooms === 3 && !odd.monthly && odd.notes.length === 2, 'odd values', odd);
+  const paid = merge(parseAd('للايجار 20 على دفعتين'), { period: 'monthly', rent_sar: 20000 });
+  console.assert(!paid.monthly && paid.notes.length === 1, 'instalments are not monthly rent', paid);
+  console.assert(merge(parseAd('الإيجار الشهري 2000 ريال'), { period: 'monthly', rent_sar: 2000 }).monthly, 'a real monthly rent');
 }
 
 // each flat in one piece of text: read by the AI when it can be, by the rules when not
@@ -796,7 +810,9 @@ function dropGuesses(ads) {
 }
 
 function show(doc) {
-  flats = doc.flats; saved = doc.ads; names = doc.names || {};
+  flats = doc.flats; saved = doc.ads;
+  for (const x of Object.values(saved)) if (x.rent >= MONTHLY_MAX) x.monthly = false;
+  for (const f of flats) if (f.ad && f.rent >= MONTHLY_MAX) f.ad.monthly = false; names = doc.names || {};
   flats.forEach((f, i) => f.key ||= Date.now() + i);
   dropGuesses([...Object.values(saved), ...flats.map(f => f.ad)]);
   if (editing) { stopEdit(); openTab('list'); }
