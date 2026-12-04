@@ -259,34 +259,94 @@ const el = (parent, tag, text = '', cls = '') =>
 const toneOf = d => !d ? '' : d.share === 0 ? 'no' : d.share < 0.99 ? 'warn' : 'ok';
 const COLOR = { ok: '#2e7d32', warn: '#ef6c00', no: '#c62828' };
 
-document.getElementById('screen').onclick = () => {
-  const found = document.getElementById('found');
+// The AI's reading of one flat, checked. The rules fill in what is missing or odd.
+// single: false when the ad holds several flats. The rules read it as one flat, so their rent and rooms
+// are then neither compared nor borrowed.
+function merge(rules, ai, single = true) {
+  const name = typeof ai.district === 'string' ? ai.district.trim().replace(/^حي\s+/, '').slice(0, 40) : '';
+  const named = name ? parseAd('حي ' + name).district : null;
+  const within = (n, low, high) => Number.isInteger(n) && n >= low && n <= high ? n : null;
+  const rent = within(ai.rent_sar, 1000, 500000), rooms = within(ai.rooms, 1, 20);
+  const district = named || rules.district;
+  const notes = [];
+  if (name && !named) notes.push(`AI read the district as "${name}", not in my list`);
+  if (single && named && rules.district && named !== rules.district) notes.push('AI and rules disagree on district. Rules: ' + rules.district.en);
+  if (single && rent && rules.rent && rent !== rules.rent) notes.push('AI and rules disagree on rent. Rules: ' + rules.rent.toLocaleString());
+  if (ai.period === 'unclear' && (rent || rules.rent)) notes.push('Confirm whether the rent is yearly or monthly');
+  return { ...rules, district, also: rules.also.filter(x => x !== district?.en), asked: name || rules.asked,
+           rent: rent ?? (single ? rules.rent : null), rooms: rooms ?? (single ? rules.rooms : ''),
+           monthly: ai.period === 'monthly' ? true : ai.period === 'yearly' ? false : rules.monthly, notes };
+}
+
+{
+  const rules = parseAd('شقة في حي قربان\n3 غرف\nالإيجار 20 الف');
+  const same = merge(rules, { district: 'قربان', rent_sar: 20000, period: 'yearly', rooms: 3 });
+  console.assert(same.district.en === 'Qurban' && !same.notes.length, 'AI agrees', same);
+  const other = merge(rules, { district: 'حي العزيزية', rent_sar: 22000, period: 'unclear', rooms: null });
+  console.assert(other.district.en === 'Al Aziziyah' && other.rent === 22000 && other.rooms === 3 && other.notes.length === 3, 'AI disagrees', other);
+  const odd = merge(rules, { district: 'مكان غير معروف', rent_sar: 5, period: 'monthly', rooms: 99 });
+  const second = merge(rules, { district: 'قربان', rent_sar: null, period: 'yearly', rooms: null }, false);
+  console.assert(second.rent === null && second.rooms === '', 'no borrowed values between flats', second);
+  console.assert(odd.district.en === 'Qurban' && odd.rent === 20000 && odd.rooms === 3 && odd.monthly && odd.notes.length === 1, 'odd values', odd);
+}
+
+// each flat in one piece of text: read by the AI when it can be, by the rules when not
+async function read(ad) {
+  const rules = parseAd(ad);
+  const byRules = reason => [[ad, { ...rules, notes: reason ? ['Read by rules: ' + reason] : [] }]];
+  if (mode === 'local') return byRules('');
+  if (mode !== 'synced') return byRules('enter the password to use AI');
+  try {
+    const res = await fetch('api/parse', { method: 'POST', body: JSON.stringify({ text: ad }),
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + encodeURIComponent(password) } });
+    const reply = await res.json().catch(() => ({}));
+    if (!res.ok) return byRules(reply.error || 'error ' + res.status);
+    const flats = reply.flats;
+    if (!flats.length) return byRules('AI found no flat in it');
+    return flats.map((flat, i) => [flats.length > 1 ? `${ad.trim()}\n(flat ${i + 1} of ${flats.length})` : ad,
+                                   merge(rules, flat, flats.length === 1)]);
+  } catch (e) { return byRules('AI not reachable'); }
+}
+
+function addCard(found, ad, a) {
+  const chosen = byName(document.getElementById('force').value);
+  if (chosen) Object.assign(a, { district: chosen, also: [] });
+  const d = a.district, [v, bad] = verdict(a);
+  const card = el(found, 'div', '', 'card ' + (bad ? 'no' : toneOf(d)));
+  const head = el(card, 'div', '', 'head');
+  el(head, 'span', d ? `${d.en} \u2068${d.ar}\u2069` : a.asked || 'District unknown');
+  el(head, 'span', a.rent ? a.rent.toLocaleString() + (a.monthly ? ' monthly' : '') : 'rent ?');
+  el(card, 'div', v, 'badge');
+  if (a.also.length) el(card, 'div', 'Ad also names ' + a.also.join(', '), 'sub');
+  a.notes.forEach(note => el(card, 'div', note, 'sub').dir = 'auto');
+  el(card, 'div', [a.rooms && a.rooms + ' rooms', d && `drive: Mosque ${d.drive} min, work ${d.work} min`].filter(Boolean).join(' · '), 'sub');
+  el(card, 'div', ad.trim().split('\n')[0].replace(/[\d٠-٩][\d٠-٩ -]{7,}/g, '').slice(0, 90), 'sub').dir = 'auto';
+  const key = remember(ad, a);
+  const add = el(el(card, 'div', '', 'row'), 'button');
+  const done = () => { add.textContent = 'In list'; add.disabled = true; };
+  add.type = 'button'; add.textContent = 'Add to list';
+  if (flats.some(f => f.key === key)) done();
+  add.onclick = () => {
+    if (!flats.some(f => f.key === key)) flats.push(fromAd(key));
+    done(); save();
+  };
+}
+
+document.getElementById('screen').onclick = async e => {
+  const button = e.currentTarget, found = document.getElementById('found');
   found.textContent = '';
   const ads = splitAds(document.getElementById('ads').value);
   if (!ads.length) { found.textContent = 'Paste an Arabic listing first.'; return; }
-  ads.forEach(ad => {
-    const a = parseAd(ad), chosen = byName(document.getElementById('force').value);
-    if (chosen) Object.assign(a, { district: chosen, also: [] });
-    const d = a.district, [v, bad] = verdict(a);
-    const card = el(found, 'div', '', 'card ' + (bad ? 'no' : toneOf(d)));
-    const head = el(card, 'div', '', 'head');
-    el(head, 'span', d ? `${d.en} \u2068${d.ar}\u2069` : a.asked || 'District unknown');
-    el(head, 'span', a.rent ? a.rent.toLocaleString() + (a.monthly ? ' monthly' : '') : 'rent ?');
-    el(card, 'div', v, 'badge');
-    if (a.also.length) el(card, 'div', 'Ad also names ' + a.also.join(', '), 'sub');
-    el(card, 'div', [a.rooms && a.rooms + ' rooms', d && `drive: Mosque ${d.drive} min, work ${d.work} min`].filter(Boolean).join(' · '), 'sub');
-    el(card, 'div', ad.trim().split('\n')[0].replace(/[\d٠-٩][\d٠-٩ -]{7,}/g, '').slice(0, 90), 'sub').dir = 'auto';
-    const key = remember(ad, a);
-    const add = el(el(card, 'div', '', 'row'), 'button');
-    const done = () => { add.textContent = 'In list'; add.disabled = true; };
-    add.type = 'button'; add.textContent = 'Add to list';
-    if (flats.some(f => f.key === key)) done();
-    add.onclick = () => {
-      if (!flats.some(f => f.key === key)) flats.push(fromAd(key));
-      done(); save();
-    };
-  });
-  saveAds(); drawSpots(true);
+  button.disabled = true;
+  try {
+    for (const [i, ad] of ads.entries()) {   // one at a time: the free AI tier limits requests
+      button.textContent = `Reading ${i + 1} of ${ads.length}...`;
+      for (const [text, a] of await read(ad)) addCard(found, text, a);
+    }
+    saveAds(); drawSpots(true);
+  } finally {
+    button.disabled = false; button.textContent = 'Screen';
+  }
 };
 
 const KEY = 'assist-flats';
