@@ -162,8 +162,12 @@ const loosen = ar => norm(ar).replace(/^حي /, '').replace(/عبدال/, 'عب�
 // names that are also everyday words in ads: only believed right after حي
 const COMMON = ['الجمعة', 'الفتح', 'السلام', 'الدار', 'المطار', 'الدفاع', 'الإسكان', 'الحديقة', 'النخيل', 'السد', 'الزهرة',
                 'البركة', 'الخضراء', 'الصناعية', 'المدينة الصناعية', 'طيبة', 'الحرم الشريف', 'الراية', 'المصانع'].map(norm);
-const NAMES = DATA.districts.map(d => ({ d, key: loosen(d.ar), common: COMMON.includes(norm(d.ar)),
-                                        words: d.ar.trim().split(/\s+/).length }));
+// local names for part of a district on the map
+const ALIAS = { 'البدراني': 'وادي مذينب' };
+const NAMES = [...DATA.districts.map(d => ({ d, key: loosen(d.ar), common: COMMON.includes(norm(d.ar)),
+                                            words: d.ar.trim().split(/\s+/).length })),
+  ...Object.entries(ALIAS).map(([ar, in_]) => ({ d: DATA.districts.find(d => d.ar === in_), key: loosen(ar),
+                                                common: false, words: 1 }))];
 
 // every district an ad names, best first: after حي, then after في / مخطط / ب, then a bare two-word name
 function findDistricts(s) {
@@ -177,17 +181,13 @@ function findDistricts(s) {
       if (m) { found.push({ d, rank, at: m.index }); break; }
     }
   }
-  return found.sort((a, b) => a.rank - b.rank || a.at - b.at).map(x => x.d);
+  return [...new Set(found.sort((a, b) => a.rank - b.rank || a.at - b.at).map(x => x.d))];
 }
-
-// districts seen in ads that have no location here yet
-const UNMAPPED = ['البدراني'];
 
 function parseAd(text) {
   const s = norm(text);
   const [district, ...also] = findDistricts(s);
-  const other = UNMAPPED.find(n => s.includes(norm(n)));
-  const asked = other ? [null, other] : s.match(/حي\s*[:/\-]?\s*([ء-ي]+(?: [ء-ي]+)?)/);
+  const asked = s.match(/حي\s*[:/\-]?\s*([ء-ي]+(?: [ء-ي]+)?)/);
   let rent = null;
   const k = s.match(/(\d{1,3}(?:\.\d)?)\s*(?:الف|k\b)/i);
   const full = s.match(/(?:ايجار|السعر|السنوي|سنوي)[^\d\n]{0,20}(\d{1,3}[,،]\d{3}|\d{4,6})(?!\d)/)
@@ -205,6 +205,7 @@ function parseAd(text) {
 function verdict(a) {
   const d = a.district;
   if (a.rent && !a.monthly && a.rent > MAX_RENT) return ['SKIP: over budget', true];
+  if (d && a.guess) return ['District is a guess: ask for pin', false];
   if (!d) return [a.asked ? `District "${a.asked}" not in my list: ask for pin` : 'No district found: ask for pin', false];
   if (d.share === 0) return ['SKIP: OUTSIDE Haram', true];
   const budget = a.rent ? (a.monthly ? ', monthly price: check yearly' : '') : ', ask the rent';
@@ -230,7 +231,8 @@ const splitAds = t => splitMessages(t).flatMap(splitUnits);
   console.assert(parseAd('الإيجار السنوي ٢٠٬٠٠٠ ريال'.replace('٬', ',')).rent === 20000, 'arabic digits');
   console.assert(parseAd('متاحة يوم الجمعة 0500000000').district === null && parseAd('0500000000').rent === null, 'no false match');
   const u = parseAd('شقة نظيفة في البدراني\n○ 3 غرف\nللايجار 20 على دفعتين');
-  console.assert(!u.district && u.asked === 'البدراني' && u.rent === 20000 && u.rooms === 3, 'unmapped district, short rent', u);
+  console.assert(u.district && u.district.en === 'Wadi Mudhainib' && u.rent === 20000 && u.rooms === 3, 'other name, short rent', u);
+  console.assert(parseAd('حي المثال').district === null && parseAd('حي المثال').asked === 'المثال', 'unknown district');
   console.assert(parseAd('للايجار 3 غرف').rent === null, 'room count is not rent');
   console.assert(parseAd('شقة في العزيزية').district.en === 'Al Aziziyah', 'district without حي');
   const dist = x => (parseAd(x).district || {}).en;
@@ -294,6 +296,17 @@ function merge(rules, ai, single = true) {
   console.assert(odd.district.en === 'Qurban' && odd.rent === 20000 && odd.rooms === 3 && odd.monthly && odd.notes.length === 1, 'odd values', odd);
 }
 
+// The district name is not on the map: the AI may know which one it belongs to. Only ever a guess.
+async function guessDistrict(text, a) {
+  try {
+    const { district } = await askApi({ text, task: 'district', name: a.asked.slice(0, 40), names: DATA.districts.map(d => d.ar) });
+    const d = DATA.districts.find(x => x.ar === district);
+    if (!d) return;
+    Object.assign(a, { district: d, guess: true, also: a.also.filter(x => x !== d.en) });
+    a.notes = [...a.notes.filter(n => !n.startsWith('AI read the district')), `AI's guess: "${a.asked}" is part of ${d.en}`];
+  } catch { /* stays unknown, which the card already says */ }
+}
+
 // each flat in one piece of text: read by the AI when it can be, by the rules when not
 async function read(ad) {
   const rules = parseAd(ad);
@@ -304,8 +317,10 @@ async function read(ad) {
     const reply = await askApi({ text: ad });
     const flats = reply.flats;
     if (!flats.length) return byRules('AI found no flat in it');
-    return flats.map((flat, i) => [flats.length > 1 ? `${ad.trim()}\n(flat ${i + 1} of ${flats.length})` : ad,
-                                   merge(rules, flat, flats.length === 1)]);
+    const read = flats.map((flat, i) => [flats.length > 1 ? `${ad.trim()}\n(flat ${i + 1} of ${flats.length})` : ad,
+                                        merge(rules, flat, flats.length === 1)]);
+    for (const [text, a] of read) if (!a.district && a.asked) await guessDistrict(text, a);
+    return read;
   } catch (e) { return byRules(e instanceof TypeError ? 'AI not reachable' : e.message); }
 }
 
@@ -320,6 +335,8 @@ function addCard(found, ad, a) {
   el(card, 'div', v, 'badge');
   if (a.also.length) el(card, 'div', 'Ad also names ' + a.also.join(', '), 'sub');
   a.notes.forEach(note => el(card, 'div', note, 'sub').dir = 'auto');
+  const local = d && Object.keys(ALIAS).find(n => ALIAS[n] === d.ar && norm(ad).includes(norm(n)));
+  if (local) el(card, 'div', `${local} is counted as part of ${d.en}`, 'sub').dir = 'auto';
   el(card, 'div', [a.rooms && a.rooms + ' rooms', d && `drive: Mosque ${d.drive} min, work ${d.work} min`].filter(Boolean).join(' · '), 'sub');
   el(card, 'div', ad.trim().split('\n')[0].replace(/[\d٠-٩][\d٠-٩ -]{7,}/g, '').slice(0, 90), 'sub').dir = 'auto';
   const key = remember(ad, a);
@@ -389,7 +406,7 @@ let saved = {};
 function remember(text, a) {             // keyed by a hash of the text, so pasting an ad twice counts once
   const s = norm(text).replace(/\d{9,}/g, '').replace(/\s+/g, ' ').trim();
   let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0;
-  saved[h] = { text: text.trim(), translation: a.translation || saved[h]?.translation || '', en: a.district && a.district.en, asked: a.asked, rent: a.rent, monthly: a.monthly, rooms: a.rooms,
+  saved[h] = { text: text.trim(), translation: a.translation || saved[h]?.translation || '', en: a.district && a.district.en, guess: a.guess, asked: a.asked, rent: a.rent, monthly: a.monthly, rooms: a.rooms,
                title: text.trim().split('\n').filter(x => x.trim()).slice(0, / - /.test(text.split('\n')[0]) ? 2 : 1).join(' ').replace(/[\d٠-٩][\d٠-٩ -]{7,}/g, '').slice(0, 70) };
   return h;
 }
@@ -447,12 +464,13 @@ function adText(parent, key, flat, title) {
 function fromAd(key) {
   const x = saved[key];
   return { key: +key, p: null, rent: x.rent, beds: x.rooms, note: x.title, link: '', text: x.text, translation: x.translation,
-           ad: { en: x.en, asked: x.asked, monthly: x.monthly } };
+           ad: { en: x.en, guess: x.guess, asked: x.asked, monthly: x.monthly } };
 }
 
 function adEntry(parent, key) {
   const a = saved[key], box = el(parent, 'div', '', 'ad');
   el(box, 'b', money(a.rent, a.monthly) + (a.rooms ? `, ${a.rooms} rooms` : '') + (!a.monthly && a.rent > MAX_RENT ? ' (over budget)' : ''));
+  if (a.guess) el(box, 'div', `District is a guess for ${a.asked}`, 'sub').dir = 'auto';
   adText(box, key, flats.find(f => f.key === +key), a.title);
   if (!a.text) el(box, 'div', 'Screen this ad again to keep its full text.', 'sub');
   el(box, 'button', 'Edit / set location').onclick = () => edit(flats.find(f => f.key === +key) || fromAd(key));
@@ -563,7 +581,8 @@ function byDistrict(ad) {
   const d = DATA.districts.find(x => x.en === ad.en);
   if (!d) return { inside: false, where: `${ad.asked || 'District unknown'}: need pin` };
   const where = d.share === 0 ? 'OUTSIDE' : d.share < 0.99 ? 'Partly inside' : 'Inside';
-  return { inside: d.share >= 0.99, bad: d.share < 0.99, d, where: `${where} (${d.en}, no pin)`, drive: d.drive, work: d.work };
+  const note = ad.guess ? `${d.en} is a guess for ${ad.asked}, no pin` : `${d.en}, no pin`;
+  return { inside: d.share >= 0.99, bad: d.share < 0.99, d, where: `${where} (${note})`, drive: d.drive, work: d.work };
 }
 
 function render() {
@@ -650,7 +669,8 @@ form.onsubmit = e => {
     if (saved[f.key]) saved[f.key].translation = '';
   }
   Object.assign(f, { p, rent: +form.rent.value || null, beds: form.beds.value, note: form.note.value, link: form.link.value,
-                     text: form.text.value.trim(), ad: { en: form.district.value || null, asked: f.ad?.asked, monthly: f.ad?.monthly } });
+                     text: form.text.value.trim(), ad: { en: form.district.value || null, guess: form.district.value === f.ad?.en && f.ad?.guess,
+                            asked: f.ad?.asked, monthly: f.ad?.monthly } });
   if (!flats.includes(f)) flats.push(f);
   if (saved[f.key]) {                      // keep the district point in step with the correction
     Object.assign(saved[f.key], { en: f.ad.en, rent: f.rent, rooms: f.beds, text: f.text });

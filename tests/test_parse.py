@@ -96,6 +96,21 @@ class Api(unittest.TestCase):
         self.answer = lambda: reply('{"translation": 5}')
         self.assertEqual(self.call({"text": "شقة", "task": "translate"})[0], 502)
 
+    def test_places_a_district_that_is_not_on_the_list(self):
+        ask = {"text": "شقة في المثال 0501234567", "task": "district", "name": "المثال", "names": ["قربان", "العزيزية"]}
+        self.answer = lambda: reply('{"district": "قربان"}')
+        self.assertEqual(self.call(ask), (200, {"district": "قربان"}))
+        sent = json.loads(self.sent[0].data)["messages"]
+        self.assertEqual(sent[0]["content"], parse.PLACE)
+        for part in ("المثال", "قربان, العزيزية"):
+            self.assertIn(part, sent[1]["content"])
+        self.assertNotIn("0501234567", sent[1]["content"])
+        self.answer = lambda: reply('{"district": "somewhere else"}')
+        self.assertEqual(self.call(ask), (200, {"district": ""}), "only a listed district is passed on")
+        for wrong in ({"name": ""}, {"name": 5}, {"names": []}, {"names": ["x"] * 201}, {"names": [5]}):
+            self.assertEqual(self.call({**ask, **wrong})[0], 400, str(wrong)[:40])
+        self.assertEqual(len(self.sent), 2)
+
     def test_needs_the_password(self):
         self.assertEqual(self.call({"text": "شقة"}, password="wrong-password-123")[0], 401)
         self.assertEqual(self.sent, [])
