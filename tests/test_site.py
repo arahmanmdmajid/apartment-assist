@@ -94,6 +94,8 @@ class Site(unittest.TestCase):
     def test_my_location_can_be_shown_and_saved(self):
         page = (ROOT / "public" / "index.html").read_text(encoding="utf-8")
         self.assertIn("'My location'", page)
+        self.assertIn("L.control({ position: 'bottomright' })", page, "where map apps keep it")
+        self.assertIn("CROSSHAIR", page)
         self.assertIn("navigator.geolocation.getCurrentPosition(", page)
         self.assertNotIn("watchPosition", page, "read only when asked, never tracked")
         self.assertIn("'OUTSIDE the boundary'", page)

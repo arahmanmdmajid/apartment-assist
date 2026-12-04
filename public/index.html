@@ -37,7 +37,7 @@ summary{cursor:pointer;color:var(--accent)}
 .card.pin{cursor:pointer}.card.pin:hover{box-shadow:0 2px 8px #0002}
 .head{display:flex;justify-content:space-between;gap:8px;font-weight:600}
 .badge{font-size:12px;font-weight:600}.ok .badge{color:#2e7d32}.warn .badge{color:#b45309}.no .badge{color:#c62828}
-.sub{color:var(--mute);font-size:12px}.card select{margin:6px 0}.locate{background:#fff;font-weight:600;box-shadow:0 1px 4px #0006}.dest{width:32px;height:32px;border-radius:50%;background:#fff;border:3px solid;box-shadow:0 1px 4px #0006;display:flex;align-items:center;justify-content:center;font-size:17px;line-height:1}.place{width:28px;height:28px;border-radius:7px;background:#1a237e;color:#ffd54f;border:2px solid #fff;box-shadow:0 1px 4px #0006;display:flex;align-items:center;justify-content:center;font-size:17px}.card.go-to{cursor:pointer}.contact{display:flex;gap:8px;align-items:center;margin:6px 0;font-size:13px}.contact a{border:1px solid var(--line);border-radius:6px;padding:4px 12px;text-decoration:none;background:#fff}.bad{color:#b00020;font-weight:600}
+.sub{color:var(--mute);font-size:12px}.card select{margin:6px 0}.locate{width:40px;height:40px;padding:0;border:0;border-radius:50%;background:#fff;color:#555;box-shadow:0 1px 5px #0006;display:flex;align-items:center;justify-content:center}.locate.found{color:#1a73e8}.locate.busy{color:#1a73e8;background:#fff;animation:busy 1s infinite alternate}@keyframes busy{to{opacity:.4}}.dest{width:32px;height:32px;border-radius:50%;background:#fff;border:3px solid;box-shadow:0 1px 4px #0006;display:flex;align-items:center;justify-content:center;font-size:17px;line-height:1}.place{width:28px;height:28px;border-radius:7px;background:#1a237e;color:#ffd54f;border:2px solid #fff;box-shadow:0 1px 4px #0006;display:flex;align-items:center;justify-content:center;font-size:17px}.card.go-to{cursor:pointer}.contact{display:flex;gap:8px;align-items:center;margin:6px 0;font-size:13px}.contact a{border:1px solid var(--line);border-radius:6px;padding:4px 12px;text-decoration:none;background:#fff}.bad{color:#b00020;font-weight:600}
 .card .row{justify-content:space-between}
 #msg{color:#b00020;margin:8px 0 0}#msg:empty{display:none}
 footer{padding:8px 14px;font-size:11px;color:var(--mute);border-top:1px solid var(--line);background:#fff}
@@ -53,6 +53,7 @@ footer i{display:inline-block;width:10px;height:10px;border-radius:50%;margin:0 
 @media(max-width:800px){
   body{display:flex;flex-direction:column;height:auto}
   #m{order:-1;height:55vh;flex:none}main{overflow:visible}
+  .route{max-width:calc(100vw - 76px)}
 }
 </style>
 <aside>
@@ -736,18 +737,23 @@ function showHere({ coords }) {
   map.setView(at, 17, { animate: false });
   map.panBy([0, box.offsetHeight / 2], { animate: false });   // keep the dot above the panel
 }
-const locate = L.control({ position: 'topleft' });
+const CROSSHAIR = `<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2">
+  <circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4"/>
+</svg>`;
+const locate = L.control({ position: 'bottomright' });
 locate.onAdd = () => {
   const button = L.DomUtil.create('button', 'locate');
   button.type = 'button';
-  button.textContent = 'My location';
+  button.innerHTML = CROSSHAIR;
+  button.title = 'My location';
+  button.setAttribute('aria-label', button.title);
   L.DomEvent.disableClickPropagation(button);
-  const done = () => { button.disabled = false; button.textContent = 'My location'; };
+  const done = () => { button.disabled = false; button.classList.remove('busy'); };
   button.onclick = () => {
     if (!navigator.geolocation) return alert('This browser cannot give a location.');
-    button.disabled = true; button.textContent = 'Finding...';
+    button.disabled = true; button.classList.add('busy');
     navigator.geolocation.getCurrentPosition(
-      position => { done(); showHere(position); },
+      position => { done(); button.classList.add('found'); showHere(position); },
       error => {
         done();
         alert(error.code === 1 ? 'Location is blocked. Allow it for this site in the browser settings.'
