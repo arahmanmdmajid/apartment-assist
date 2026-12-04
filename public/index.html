@@ -43,6 +43,7 @@ summary{cursor:pointer;color:var(--accent)}
 footer{padding:8px 14px;font-size:11px;color:var(--mute);border-top:1px solid var(--line);background:#fff}
 footer i{display:inline-block;width:10px;height:10px;border-radius:50%;margin:0 3px 0 8px}
 #m{min-height:0;height:100%}
+#unlock{display:flex;gap:6px;margin:0 0 10px}#unlock[hidden]{display:none}
 .route{background:#fff;padding:8px 10px;font-size:13px;border-radius:8px;box-shadow:0 1px 6px #0004;display:none}
 .route .row{margin-top:4px}
 .leaflet-control-layers{border-radius:8px!important}
@@ -58,6 +59,7 @@ footer i{display:inline-block;width:10px;height:10px;border-radius:50%;margin:0 
   <header>
     <h1>Apartment Assist</h1>
     <p>Screen rental listings on a map</p>
+    <form id="unlock" hidden><input type="password" name="password" required placeholder="Password" aria-label="Password" autocomplete="current-password"><button class="go">Unlock</button></form>
     <nav role="tablist">
       <button type="button" role="tab" data-tab="screen" aria-selected="true">Screen ads</button>
       <button type="button" role="tab" data-tab="list">My list <span id="n"></span></button>
@@ -91,7 +93,7 @@ footer i{display:inline-block;width:10px;height:10px;border-radius:50%;margin:0 
     </section>
   </main>
   <footer>Haram:<i style="background:#2e7d32"></i>inside<i style="background:#ef6c00"></i>partly<i style="background:#c62828"></i>outside<br>
-    Drive times are estimates without live traffic. The boundary is traced from a photo, not official. Saved in this browser only.</footer>
+    Drive times are estimates without live traffic. The boundary is traced from a photo, not official. <span id="where" role="status"></span></footer>
 </aside>
 <div id="m"></div>
 <script src="map-data.js"></script>
@@ -288,8 +290,7 @@ document.getElementById('screen').onclick = () => {
 };
 
 const KEY = 'assist-flats';
-let flats = [];
-try { flats = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) {}
+let flats = [];                          // filled at the bottom, once we know where the list lives
 
 const map = L.map('m', { zoomControl: false }).setView([24.4672, 39.6111], 13);
 L.control.zoom({ position: 'topleft' }).addTo(map);
@@ -319,10 +320,9 @@ L.control.layers({ 'Street map': street, 'Satellite': satellite },
   { 'Districts': areas, 'Haram boundary': boundary, 'Parks': parks, 'Ad hotspots': spots, 'My flats': marks },
   { collapsed: matchMedia('(max-width:800px)').matches }).addTo(map);
 
-// screened ads, with their full text; stays in this browser
+// screened ads, with their full text
 const ADS_KEY = 'assist-ads';
 let saved = {};
-try { saved = JSON.parse(localStorage.getItem(ADS_KEY)) || {}; } catch (e) {}
 
 function remember(text, a) {             // keyed by a hash of the text, so pasting an ad twice counts once
   const s = norm(text).replace(/\d{9,}/g, '').replace(/\s+/g, ' ').trim();
@@ -331,10 +331,7 @@ function remember(text, a) {             // keyed by a hash of the text, so past
                title: text.trim().split('\n').filter(x => x.trim()).slice(0, / - /.test(text.split('\n')[0]) ? 2 : 1).join(' ').replace(/[\d٠-٩][\d٠-٩ -]{7,}/g, '').slice(0, 70) };
   return h;
 }
-function saveAds() {
-  try { localStorage.setItem(ADS_KEY, JSON.stringify(saved)); }
-  catch (e) { alert('Could not save the screened ads in this browser.'); }
-}
+function saveAds() { keep(ADS_KEY, saved); }
 
 const byName = en => DATA.districts.find(x => x.en === en);
 const money = (rent, monthly) => rent ? rent.toLocaleString() + (monthly ? ' monthly' : ' SAR') : 'rent ?';
@@ -516,8 +513,7 @@ function render() {
 }
 
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(flats)); }
-  catch (e) { alert('Could not save in this browser. The list will be lost when you close the page.'); }
+  keep(KEY, flats);
   render(); drawSpots();
 }
 
@@ -559,5 +555,79 @@ form.onsubmit = e => {
 };
 render();
 drawSpots();
+
+// Where the list lives. Hosted: behind the password and the same on every device (api/data.py).
+// Opened as a file or from a plain static server there is no api/, and the list stays in this browser.
+const PASS_KEY = 'assist-key';
+let mode = 'starting', rev = null, chain = Promise.resolve(), password = '';
+try { password = localStorage.getItem(PASS_KEY) || ''; } catch (e) {}
+const unlock = document.getElementById('unlock');
+const where = text => document.getElementById('where').textContent = text;
+const stored = key => { try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; } };
+const mine = () => ({ flats: stored(KEY) || [], ads: stored(ADS_KEY) || {} });
+const api = (options = {}) => fetch('api/data', { cache: 'no-store', ...options,
+  headers: { ...options.headers, Authorization: 'Bearer ' + encodeURIComponent(password) } });
+
+function show(doc) {
+  flats = doc.flats; saved = doc.ads;
+  if (editing) { stopEdit(); openTab('list'); }
+  render(); drawSpots();
+}
+function local() {
+  mode = 'local'; show(mine()); where('Saved in this browser only.');
+}
+function lock(message) {
+  mode = 'locked'; rev = null; unlock.hidden = false; show({ flats: [], ads: {} }); where(message);
+}
+function keep(key, value) {              // after every change
+  if (mode === 'synced') return push();
+  if (mode !== 'local') return alert('Not saved: enter the password first.');
+  try { localStorage.setItem(key, JSON.stringify(value)); }
+  catch (e) { alert('Could not save in this browser. The change will be lost when you close the page.'); }
+}
+async function pull() {
+  const res = await api();
+  if (res.status === 404) return mode === 'local' ? null : local();
+  if (res.status === 401) return lock(password ? 'Wrong password.' : 'Enter the password to see your list.');
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'error ' + res.status);
+  const doc = await res.json();
+  mode = 'synced'; unlock.hidden = true; where('Synced.');
+  if (doc.rev === rev) return;
+  rev = doc.rev;
+  // first unlock: carry over what this browser saved before there was a shared list
+  const old = mine();
+  if (!rev && (old.flats.length || Object.keys(old.ads).length)) { show(old); push(); }
+  else show(doc);
+}
+function push() {
+  chain = chain.then(async () => {
+    if (mode !== 'synced') return;
+    const res = await api({ method: 'PUT', headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ rev, flats, ads: saved }) });
+    if (res.status === 409) {
+      alert('The list was changed on another device. Reloading it: please repeat your last change.');
+      rev = null; return pull();
+    }
+    if (res.status === 401) return lock('The password changed: enter it again. Your last change was not saved.');
+    if (!res.ok) throw new Error(res.status);
+    rev = (await res.json()).rev;
+    where('Synced.');
+  }).catch(() => {
+    where('NOT SAVED.');
+    alert('Could not save. Check your connection, then repeat your last change.');
+  });
+}
+const refresh = () => chain = chain.then(pull).catch(e => where('Could not load your list: ' + e.message));
+unlock.onsubmit = e => {
+  e.preventDefault();
+  password = unlock.password.value;
+  try { localStorage.setItem(PASS_KEY, password); } catch (e) {}
+  unlock.reset(); rev = null; refresh();
+};
+if (location.protocol === 'file:') local();
+else {
+  refresh();
+  addEventListener('focus', () => { if (mode !== 'local') refresh(); });   // picks up changes from another device
+}
 </script>
 
