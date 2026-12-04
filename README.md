@@ -24,6 +24,9 @@ part of. The choice is saved with your list and used for later listings.
 A mobile number in a listing gets "Call" and "WhatsApp" buttons. WhatsApp opens with a short message
 about that listing, which you send yourself.
 
+To keep a place of your own on the map, click the spot and choose "Save this place". It is saved with
+your list. Click its marker for drive times or to remove it.
+
 ## AI reading
 
 Each pasted ad is sent to Groq with phone numbers removed, and comes back with an English translation

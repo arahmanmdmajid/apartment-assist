@@ -37,7 +37,7 @@ summary{cursor:pointer;color:var(--accent)}
 .card.pin{cursor:pointer}.card.pin:hover{box-shadow:0 2px 8px #0002}
 .head{display:flex;justify-content:space-between;gap:8px;font-weight:600}
 .badge{font-size:12px;font-weight:600}.ok .badge{color:#2e7d32}.warn .badge{color:#b45309}.no .badge{color:#c62828}
-.sub{color:var(--mute);font-size:12px}.card select{margin:6px 0}.card.go-to{cursor:pointer}.contact{display:flex;gap:8px;align-items:center;margin:6px 0;font-size:13px}.contact a{border:1px solid var(--line);border-radius:6px;padding:4px 12px;text-decoration:none;background:#fff}.bad{color:#b00020;font-weight:600}
+.sub{color:var(--mute);font-size:12px}.card select{margin:6px 0}.place{width:28px;height:28px;border-radius:7px;background:#1a237e;color:#ffd54f;border:2px solid #fff;box-shadow:0 1px 4px #0006;display:flex;align-items:center;justify-content:center;font-size:17px}.card.go-to{cursor:pointer}.contact{display:flex;gap:8px;align-items:center;margin:6px 0;font-size:13px}.contact a{border:1px solid var(--line);border-radius:6px;padding:4px 12px;text-decoration:none;background:#fff}.bad{color:#b00020;font-weight:600}
 .card .row{justify-content:space-between}
 #msg{color:#b00020;margin:8px 0 0}#msg:empty{display:none}
 footer{padding:8px 14px;font-size:11px;color:var(--mute);border-top:1px solid var(--line);background:#fff}
@@ -447,7 +447,36 @@ L.control.layers({ 'Street map': street, 'Satellite': satellite },
   { collapsed: matchMedia('(max-width:800px)').matches }).addTo(map);
 
 // screened ads, with their full text
-const ADS_KEY = 'assist-ads', OWN_KEY = 'assist-names';
+const ADS_KEY = 'assist-ads', OWN_KEY = 'assist-names', PLACES_KEY = 'assist-places';
+
+// places of the user's own that are not flats: [{ name, p: [lon, lat] }]
+let places = [];
+const placeMarks = L.layerGroup().addTo(map);
+function drawPlaces() {
+  placeMarks.clearLayers();
+  for (const place of places) {
+    const label = Object.assign(document.createElement('span'), { textContent: place.name });   // never as HTML
+    L.marker([place.p[1], place.p[0]], { zIndexOffset: 1000,
+      icon: L.divIcon({ className: '', iconSize: [28, 28], html: '<div class="place">&#9733;</div>' }) })
+      .bindTooltip(label, { permanent: true, direction: 'top', offset: [0, -14] })
+      .on('click', () => {
+        showRoute(place.p);
+        el(legend.getContainer(), 'button', 'Remove this place').onclick = () => {
+          if (!confirm(`Remove "${place.name}" from the map?`)) return;
+          places.splice(places.indexOf(place), 1);
+          savePlaces(); routes.clearLayers(); legend.getContainer().style.display = 'none';
+        };
+      })
+      .addTo(placeMarks);
+  }
+}
+function savePlaces() { drawPlaces(); keep(PLACES_KEY, places); }
+function addPlace(p) {
+  const name = (prompt('Name this place') || '').trim().slice(0, 40);
+  if (!name) return;
+  places.push({ name, p });
+  savePlaces();
+}
 let saved = {};
 
 function remember(text, a) {             // keyed by a hash of the text, so pasting an ad twice counts once
@@ -658,6 +687,7 @@ function showRoute(p, fit = true) {
   });
   const row = el(box, 'div', '', 'row');
   row.appendChild(gmaps(p[1], p[0]));
+  el(row, 'button', 'Save this place').onclick = () => addPlace(p);
   el(row, 'button', 'Add this spot').onclick = () => {
     form.pin.value = p[1].toFixed(6) + ', ' + p[0].toFixed(6);
     openTab('add'); form.rent.focus();
@@ -801,7 +831,8 @@ try { password = localStorage.getItem(PASS_KEY) || ''; } catch (e) {}
 const unlock = document.getElementById('unlock');
 const where = text => document.getElementById('where').textContent = text;
 const stored = key => { try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; } };
-const mine = () => ({ flats: stored(KEY) || [], ads: stored(ADS_KEY) || {}, names: stored(OWN_KEY) || {} });
+const mine = () => ({ flats: stored(KEY) || [], ads: stored(ADS_KEY) || {}, names: stored(OWN_KEY) || {},
+                      places: stored(PLACES_KEY) || [] });
 const api = (options = {}) => fetch('api/data', { cache: 'no-store', ...options,
   headers: { ...options.headers, Authorization: 'Bearer ' + encodeURIComponent(password) } });
 
@@ -819,7 +850,9 @@ function show(doc) {
   flats = doc.flats; saved = doc.ads;
   for (const x of [...Object.values(saved), ...flats]) x.rent = thousands(x.rent);   // saved as "20" before
   for (const x of Object.values(saved)) if (x.rent >= MONTHLY_MAX) x.monthly = false;
-  for (const f of flats) if (f.ad && f.rent >= MONTHLY_MAX) f.ad.monthly = false; names = doc.names || {};
+  for (const f of flats) if (f.ad && f.rent >= MONTHLY_MAX) f.ad.monthly = false;
+  names = doc.names || {}; places = doc.places || [];
+  drawPlaces();
   flats.forEach((f, i) => f.key ||= Date.now() + i);
   dropGuesses([...Object.values(saved), ...flats.map(f => f.ad)]);
   if (editing) { stopEdit(); openTab('list'); }
@@ -848,14 +881,14 @@ async function pull() {
   rev = doc.rev;
   // first unlock: carry over what this browser saved before there was a shared list
   const old = mine();
-  if (!rev && (old.flats.length || Object.keys(old.ads).length || Object.keys(old.names).length)) { show(old); push(); }
+  if (!rev && (old.flats.length || Object.keys(old.ads).length || Object.keys(old.names).length || old.places.length)) { show(old); push(); }
   else show(doc);
 }
 function push() {
   chain = chain.then(async () => {
     if (mode !== 'synced') return;
     const res = await api({ method: 'PUT', headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ rev, flats, ads: saved, names }) });
+                            body: JSON.stringify({ rev, flats, ads: saved, names, places }) });
     if (res.status === 409) {
       alert('The list was changed on another device. Reloading it: please repeat your last change.');
       rev = null; return pull();
