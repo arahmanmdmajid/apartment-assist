@@ -69,6 +69,11 @@ class Site(unittest.TestCase):
         self.assertIn("const isMonthly = ", page)
         self.assertIn("'instalments are not monthly rent'", page)
 
+    def test_a_short_rent_means_thousands(self):
+        page = (ROOT / "public" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("const thousands = ", page)
+        self.assertIn("form.rent.onchange", page)
+
     def test_geometry_helpers(self):
         import build_data
         square = [(0, 0), (1, 0), (1, 1), (0, 1), (0, 0)]

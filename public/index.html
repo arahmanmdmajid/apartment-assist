@@ -763,6 +763,12 @@ function edit(f) {
 }
 document.getElementById('cancel').onclick = () => { stopEdit(); openTab('list'); };
 
+// "20" typed as a rent means 20,000, as in the ads; shown in the field straight away
+const thousands = v => +v > 0 && +v <= 200 ? Math.round(v * 1000) : +v || null;
+console.assert(thousands('20') === 20000 && thousands('23.5') === 23500 && thousands('1800') === 1800 &&
+  thousands('20000') === 20000 && thousands('') === null, 'short rent');
+form.rent.onchange = () => { form.rent.value = thousands(form.rent.value) ?? ''; };
+
 form.onsubmit = e => {
   e.preventDefault();
   const typed = form.pin.value.trim(), p = typed ? parsePin(typed) : null;
@@ -774,7 +780,7 @@ form.onsubmit = e => {
     f.translation = '';
     if (saved[f.key]) saved[f.key].translation = '';
   }
-  Object.assign(f, { p, rent: +form.rent.value || null, beds: form.beds.value, note: form.note.value, link: form.link.value,
+  Object.assign(f, { p, rent: thousands(form.rent.value), beds: form.beds.value, note: form.note.value, link: form.link.value,
                      text: form.text.value.trim(), ad: { en: form.district.value || null, asked: f.ad?.asked, monthly: f.ad?.monthly } });
   if (!flats.includes(f)) flats.push(f);
   if (saved[f.key]) {                      // keep the district point in step with the correction
