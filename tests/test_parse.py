@@ -17,7 +17,8 @@ import data  # noqa: E402
 import parse  # noqa: E402
 
 PASSWORD = "test-password-only"
-FLAT = {"district": "العزيزية", "rent_sar": 23000, "period": "yearly", "rooms": 5}
+FLAT = {"district": "العزيزية", "rent_sar": 23000, "period": "yearly", "rooms": 5,
+        "translation": "Flat for rent in Al Aziziyah"}
 
 
 def reply(content):
@@ -79,6 +80,21 @@ class Api(unittest.TestCase):
         self.assertEqual(sent["model"], parse.MODEL)
         self.assertTrue(sent["response_format"]["json_schema"]["strict"])
         self.assertEqual(self.sent[0].get_header("Authorization"), "Bearer test-key")
+
+    def test_each_flat_is_asked_for_in_english_too(self):
+        self.call({"text": "شقة"})
+        flat = json.loads(self.sent[0].data)["response_format"]["json_schema"]["schema"]["properties"]["flats"]["items"]
+        self.assertIn("translation", flat["required"])
+
+    def test_translates_one_saved_ad(self):
+        self.answer = lambda: reply(json.dumps({"translation": "Flat for rent"}))
+        self.assertEqual(self.call({"text": "شقة للإيجار 0501234567", "task": "translate"}),
+                         (200, {"translation": "Flat for rent"}))
+        sent = json.loads(self.sent[0].data)
+        self.assertEqual(sent["messages"][0]["content"], parse.TRANSLATE)
+        self.assertEqual(sent["messages"][1]["content"], "شقة للإيجار ")
+        self.answer = lambda: reply('{"translation": 5}')
+        self.assertEqual(self.call({"text": "شقة", "task": "translate"})[0], 502)
 
     def test_needs_the_password(self):
         self.assertEqual(self.call({"text": "شقة"}, password="wrong-password-123")[0], 401)

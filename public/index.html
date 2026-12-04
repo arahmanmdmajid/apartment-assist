@@ -27,7 +27,7 @@ form label{font-size:12px;color:var(--mute)}form label input{margin-top:2px;font
 .wide{grid-column:1/-1}
 h2{font-size:14px;margin:0 0 8px}
 select{display:block;width:100%;font:inherit;font-size:14px;color:#1c2430;padding:6px;border:1px solid #c5ccd5;border-radius:6px;background:#fff}
-.full{white-space:pre-wrap;font:inherit;margin:4px 0;max-height:220px;overflow:auto;background:var(--bg);padding:6px;border-radius:6px}
+.full{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:4px 0;max-height:220px;overflow:auto;background:var(--bg);padding:6px;border-radius:6px}
 summary{cursor:pointer;color:var(--accent)}
 .ad{border-top:1px solid #dfe3e8;padding:6px 0}
 .ad button{margin:4px 6px 0 0;padding:2px 8px}
@@ -278,7 +278,8 @@ function merge(rules, ai, single = true) {
   if (ai.period === 'unclear' && (rent || rules.rent)) notes.push('Confirm whether the rent is yearly or monthly');
   return { ...rules, district, also: rules.also.filter(x => x !== district?.en), asked: name || rules.asked,
            rent: rent ?? (single ? rules.rent : null), rooms: rooms ?? (single ? rules.rooms : ''),
-           monthly: ai.period === 'monthly' ? true : ai.period === 'yearly' ? false : rules.monthly, notes };
+           monthly: ai.period === 'monthly' ? true : ai.period === 'yearly' ? false : rules.monthly, notes,
+           translation: typeof ai.translation === 'string' ? ai.translation.trim() : '' };
 }
 
 {
@@ -300,15 +301,12 @@ async function read(ad) {
   if (mode === 'local') return byRules('');
   if (mode !== 'synced') return byRules('enter the password to use AI');
   try {
-    const res = await fetch('api/parse', { method: 'POST', body: JSON.stringify({ text: ad }),
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + encodeURIComponent(password) } });
-    const reply = await res.json().catch(() => ({}));
-    if (!res.ok) return byRules(reply.error || 'error ' + res.status);
+    const reply = await askApi({ text: ad });
     const flats = reply.flats;
     if (!flats.length) return byRules('AI found no flat in it');
     return flats.map((flat, i) => [flats.length > 1 ? `${ad.trim()}\n(flat ${i + 1} of ${flats.length})` : ad,
                                    merge(rules, flat, flats.length === 1)]);
-  } catch (e) { return byRules('AI not reachable'); }
+  } catch (e) { return byRules(e instanceof TypeError ? 'AI not reachable' : e.message); }
 }
 
 function addCard(found, ad, a) {
@@ -391,7 +389,7 @@ let saved = {};
 function remember(text, a) {             // keyed by a hash of the text, so pasting an ad twice counts once
   const s = norm(text).replace(/\d{9,}/g, '').replace(/\s+/g, ' ').trim();
   let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0;
-  saved[h] = { text: text.trim(), en: a.district && a.district.en, asked: a.asked, rent: a.rent, monthly: a.monthly, rooms: a.rooms,
+  saved[h] = { text: text.trim(), translation: a.translation || saved[h]?.translation || '', en: a.district && a.district.en, asked: a.asked, rent: a.rent, monthly: a.monthly, rooms: a.rooms,
                title: text.trim().split('\n').filter(x => x.trim()).slice(0, / - /.test(text.split('\n')[0]) ? 2 : 1).join(' ').replace(/[\d٠-٩][\d٠-٩ -]{7,}/g, '').slice(0, 70) };
   return h;
 }
@@ -411,16 +409,51 @@ function fullText(parent, text, title) {
 }
 
 // a list entry made from a screened ad; no location yet
+async function askApi(body) {
+  const res = await fetch('api/parse', { method: 'POST', body: JSON.stringify(body),
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + encodeURIComponent(password) } });
+  const reply = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(reply.error || 'error ' + res.status);
+  return reply;
+}
+
+// The ad in English when we have it, with the Arabic as pasted one click away.
+// key: the screened ad; flat: the list entry. Either may be missing.
+function adText(parent, key, flat, title) {
+  const ad = saved[key], text = flat ? flat.text : ad?.text, english = flat?.translation || ad?.translation;
+  if (!text) return fullText(parent, text, title);
+  if (english) {
+    el(parent, 'div', english, 'full').dir = 'auto';
+    return fullText(parent, text, 'Show original');
+  }
+  fullText(parent, text, title || 'Full ad');
+  if (mode !== 'synced') return;
+  const button = el(parent, 'button', 'Translate');
+  button.type = 'button';
+  button.onclick = async () => {
+    button.disabled = true; button.textContent = 'Translating...';
+    try {
+      const { translation } = await askApi({ text, task: 'translate' });
+      if (flat) flat.translation = translation;
+      if (saved[key]) saved[key].translation = translation;
+      saveAds(); save();
+    } catch (e) {
+      button.disabled = false; button.textContent = 'Translate';
+      alert('Could not translate: ' + e.message);
+    }
+  };
+}
+
 function fromAd(key) {
   const x = saved[key];
-  return { key: +key, p: null, rent: x.rent, beds: x.rooms, note: x.title, link: '', text: x.text,
+  return { key: +key, p: null, rent: x.rent, beds: x.rooms, note: x.title, link: '', text: x.text, translation: x.translation,
            ad: { en: x.en, asked: x.asked, monthly: x.monthly } };
 }
 
 function adEntry(parent, key) {
   const a = saved[key], box = el(parent, 'div', '', 'ad');
   el(box, 'b', money(a.rent, a.monthly) + (a.rooms ? `, ${a.rooms} rooms` : '') + (!a.monthly && a.rent > MAX_RENT ? ' (over budget)' : ''));
-  fullText(box, a.text, a.title);
+  adText(box, key, flats.find(f => f.key === +key), a.title);
   if (!a.text) el(box, 'div', 'Screen this ad again to keep its full text.', 'sub');
   el(box, 'button', 'Edit / set location').onclick = () => edit(flats.find(f => f.key === +key) || fromAd(key));
   el(box, 'button', 'Delete').onclick = () => {
@@ -554,7 +587,7 @@ function render() {
     el(times, 'span', ' · ');
     el(times, 'span', `work ${r.work ?? 'n/a'} min`, r.work > 15 ? 'bad' : '');
     if (f.note && f.note !== saved[f.key]?.title) el(card, 'div', f.note, 'sub').dir = 'auto';
-    fullText(card, f.text, 'Full ad');
+    adText(card, f.key, f);
     const row = el(card, 'div', '', 'row'), links = el(row, 'span');
     if (f.p) links.appendChild(gmaps(f.p[1], f.p[0], 'Google Maps'));
     else if (r.d) links.appendChild(gmaps(...r.d.at, 'District on Google Maps'));
@@ -612,6 +645,10 @@ form.onsubmit = e => {
   if (typed && !p) { msg.textContent = 'Pin not understood. Use "24.46, 39.60" or a full map link. Short links (maps.app.goo.gl) do not work: open one and copy the full address, or click the spot on the map.'; return; }
   if (!p && !editing && !form.district.value) { msg.textContent = 'Give a pin or choose a district.'; return; }
   const f = editing || {};
+  if ((f.text || '') !== form.text.value.trim()) {
+    f.translation = '';
+    if (saved[f.key]) saved[f.key].translation = '';
+  }
   Object.assign(f, { p, rent: +form.rent.value || null, beds: form.beds.value, note: form.note.value, link: form.link.value,
                      text: form.text.value.trim(), ad: { en: form.district.value || null, asked: f.ad?.asked, monthly: f.ad?.monthly } });
   if (!flats.includes(f)) flats.push(f);
