@@ -25,7 +25,7 @@ A mobile number in a listing gets "Call" and "WhatsApp" buttons. WhatsApp opens 
 about that listing, which you send yourself.
 
 To keep a place of your own on the map, click the spot and choose "Save this place". It is saved with
-your list. Click its marker for drive times or to remove it.
+your list. Tap its marker for its name, drive times or to remove it.
 
 ## AI reading
 

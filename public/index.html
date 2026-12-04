@@ -458,9 +458,9 @@ function drawPlaces() {
     const label = Object.assign(document.createElement('span'), { textContent: place.name });   // never as HTML
     L.marker([place.p[1], place.p[0]], { zIndexOffset: 1000,
       icon: L.divIcon({ className: '', iconSize: [28, 28], html: '<div class="place">&#9733;</div>' }) })
-      .bindTooltip(label, { permanent: true, direction: 'top', offset: [0, -14] })
+      .bindTooltip(label, { direction: 'top', offset: [0, -14] })
       .on('click', () => {
-        showRoute(place.p);
+        showRoute(place.p, false);   // stay put, so the marker and its name stay in view
         el(legend.getContainer(), 'button', 'Remove this place').onclick = () => {
           if (!confirm(`Remove "${place.name}" from the map?`)) return;
           places.splice(places.indexOf(place), 1);

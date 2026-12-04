@@ -82,6 +82,7 @@ class Site(unittest.TestCase):
         page = (ROOT / "public" / "index.html").read_text(encoding="utf-8")
         self.assertIn("'Save this place'", page)
         self.assertIn("function drawPlaces(", page)
+        self.assertNotIn("permanent: true", page, "a place name shows only when its marker is tapped")
         self.assertIn("ads: saved, names, places", page, "kept with the synced list")
 
     def test_geometry_helpers(self):
